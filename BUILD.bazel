@@ -15,21 +15,6 @@ package(
     #    features = ["layering_check"],
 )
 
-genlex(
-    name = "LibExprLex",
-    src = "liberty/LibExprLex.ll",
-    out = "liberty/LibExprLex.cc",
-    prefix = "LibExprLex_",
-)
-
-genyacc(
-    name = "LibExprParse",
-    src = "liberty/LibExprParse.yy",
-    header_out = "liberty/LibExprParse.hh",
-    prefix = "LibExprParse_",
-    source_out = "liberty/LibExprParse.cc",
-)
-
 # Liberty Parser
 genlex(
     name = "LibertyLex",
@@ -260,9 +245,6 @@ tcl_wrap_cc(
 )
 
 parser_cc = [
-    # Liberty Expression Parser
-    ":liberty/LibExprParse.cc",
-    ":liberty/LibExprLex.cc",
     # Liberty Parser
     ":liberty/LibertyLex.cc",
     ":liberty/LibertyParse.cc",
@@ -281,8 +263,6 @@ parser_cc = [
 ]
 
 parser_headers = [
-    # Liberty Expression Parser
-    ":liberty/LibExprParse.hh",
     # Liberty Parser
     ":liberty/LibertyParse.hh",
     ":liberty/LibertyLocation.hh",

@@ -35,7 +35,9 @@ class LibertyCell;
 FuncExpr *
 parseFuncExpr(std::string_view func,
               const LibertyCell *cell,
-              std::string_view error_msg,
+              std::string_view filename,
+              int line,
+              std::string_view attr_name,
               Report *report);
 
 } // namespace sta

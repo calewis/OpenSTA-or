@@ -3561,11 +3561,7 @@ LibertyReader::parseFunc(std::string_view func,
                          const LibertyCell *cell,
                          int line)
 {
-  std::string error_msg = sta::format("{} line {}, {}",
-                                      filename_,
-                                      line,
-                                      attr_name);
-  return parseFuncExpr(func, cell, error_msg, report_);
+  return parseFuncExpr(func, cell, filename_, line, attr_name, report_);
 }
 
 ////////////////////////////////////////////////////////////////
