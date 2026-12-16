@@ -98,11 +98,11 @@ public:
   void setPortCapDefault(LibertyPort *port);
   void checkLatchEnableSense(FuncExpr *enable_func,
                              int line);
-  FloatTable makeFloatTable(const LibertyComplexAttr *attr,
-                            const LibertyGroup *table_group,
-                            size_t rows,
-                            size_t cols,
-                            float scale);
+  FloatSeq makeFloatTable(const LibertyComplexAttr *attr,
+                          const LibertyGroup *table_group,
+                          size_t rows,
+                          size_t cols,
+                          float scale);
 
   LibertyPort *findPort(LibertyCell *cell,
                         std::string_view port_name);
@@ -446,6 +446,9 @@ protected:
                    bool &exists);
   const EarlyLateAll *getAttrEarlyLate(const LibertySimpleAttr *attr);
 
+  void appendParsedFloatList(std::string_view float_list,
+                             int line,
+                             FloatSeq &values);
   FloatSeq parseFloatList(const std::string &float_list,
                           float scale,
                           int line);

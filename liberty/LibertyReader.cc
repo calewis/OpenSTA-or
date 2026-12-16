@@ -2468,9 +2468,7 @@ LibertyReader::readOutputWaveforms(const LibertyGroup *timing_group,
             float slew = slew_axis->axisValue(0);
             float cap = cap_axis->axisValue(0);
             TablePtr table_ptr = table->table();
-            FloatTable *values3 = table_ptr->values3();
-            FloatSeq row = std::move((*values3)[0]);
-            values3->erase(values3->begin());
+            FloatSeq row = std::move(*table_ptr->values());
             Table *table1 = new Table(std::move(row), table->table()->axis3ptr());
             output_currents.emplace_back(slew, cap, table1, ref_time);
           }
@@ -2586,24 +2584,24 @@ LibertyReader::readTableModel(const LibertyGroup *table_group,
     TableAxisPtr axis3 = makeTableAxis(table_group, "index_3", tbl_template->axis3ptr());
     if (axis1 && axis2 && axis3) {
       // 3D table
-      FloatTable float_table = makeFloatTable(values_attr, table_group,
-                                              axis1->size() * axis2->size(),
-                                              axis3->size(), scale);
+      FloatSeq float_table = makeFloatTable(values_attr, table_group,
+                                            axis1->size() * axis2->size(),
+                                            axis3->size(), scale);
       return make_shared<Table>(std::move(float_table), axis1, axis2, axis3);
     }
     else if (axis1 && axis2) {
-      FloatTable float_table = makeFloatTable(values_attr, table_group,
-                                              axis1->size(), axis2->size(), scale);
+      FloatSeq float_table = makeFloatTable(values_attr, table_group,
+                                            axis1->size(), axis2->size(), scale);
       return make_shared<Table>(std::move(float_table), axis1, axis2);
     }
     else if (axis1) {
-      FloatTable table = makeFloatTable(values_attr, table_group, 1,
-                                        axis1->size(), scale);
-      return make_shared<Table>(std::move(table[0]), axis1);
+      FloatSeq table = makeFloatTable(values_attr, table_group, 1,
+                                      axis1->size(), scale);
+      return make_shared<Table>(std::move(table), axis1);
     }
     else if (axis1 == nullptr && axis2 == nullptr && axis3 == nullptr) {
-      FloatTable table = makeFloatTable(values_attr, table_group, 1, 1, scale);
-      float value = table[0][0];
+      FloatSeq table = makeFloatTable(values_attr, table_group, 1, 1, scale);
+      float value = table[0];
       return std::make_shared<Table>(value);
     }
   }
@@ -3318,57 +3316,56 @@ LibertyReader::parseStateInternalValues(StringSeq &states,
 
 ////////////////////////////////////////////////////////////////
 
-FloatTable
+FloatSeq
 LibertyReader::makeFloatTable(const LibertyComplexAttr *values_attr,
                               const LibertyGroup *table_group,
                               size_t rows,
                               size_t cols,
                               float scale)
 {
-  FloatTable table;
-  table.reserve(rows);
-  for (const LibertyAttrValue *value : values_attr->values()) {
-    FloatSeq row;
-    row.reserve(cols);
+  FloatSeq table;
+  table.reserve(rows * cols);
+  const LibertyAttrValueSeq &attr_values = values_attr->values();
+  const size_t num_rows = attr_values.size();
+  for (const LibertyAttrValue *value : attr_values) {
+    size_t row_start = table.size();
     // ---- OpenROAD fork: binary liberty support (begin) ----
     if (value->isFloatSeq()) {
-      row = value->floatSeq();
-      scaleFloats(row, scale);
+      const FloatSeq &seq = value->floatSeq();
+      table.insert(table.end(), seq.begin(), seq.end());
     }
     // ---- OpenROAD fork: binary liberty support (end) ----
     else if (value->isString())
-      row = parseFloatList(value->stringValue(), scale, values_attr->line());
+      appendParsedFloatList(value->stringValue(), values_attr->line(), table);
     else if (value->isFloat()) {
       auto [entry, valid] = value->floatValue();
-      row.push_back(entry * scale);
+      table.push_back(entry);
     }
     else
       warn(1258, values_attr, "{} is not a list of floats.",
            values_attr->name());
-    if (row.size() != cols) {
+    size_t row_cols = table.size() - row_start;
+    if (row_cols != cols) {
       warn(1259, values_attr, "{} row has {} columns but axis has {}.",
            table_group->type(),
-           row.size(),
+           row_cols,
            cols);
-      for (size_t c = row.size(); c < cols; c++)
-        row.push_back(0.0);
+      table.resize(row_start + cols, 0.0F);
     }
-    table.push_back(std::move(row));
   }
-  if (table.size() != rows) {
+  if (num_rows != rows) {
     if (rows == 0)
       warn(1260, values_attr, "{} missing axis values.",
            table_group->type());
     else
       warn(1261, values_attr, "{} has {} rows but axis has {}.",
            table_group->type(),
-           table.size(),
+           num_rows,
            rows);
-    for (size_t r = table.size(); r < rows; r++) {
-      FloatSeq row(cols, 0.0);
-      table.push_back(std::move(row));
-    }
+    if (num_rows < rows)
+      table.resize(rows * cols, 0.0F);
   }
+  scaleFloats(table, scale);
   return table;
 }
 
@@ -3428,16 +3425,24 @@ LibertyReader::getAttrFloat(const LibertyComplexAttr *attr,
 // Parse string of comma separated floats.
 // Note that some brain damaged vendors (that used to "Think") are not
 // consistent about including the delimiters.
+void
+LibertyReader::appendParsedFloatList(std::string_view float_list,
+                                     int line,
+                                     FloatSeq &values)
+{
+  appendFloatList(float_list, values, [&](std::string_view token) {
+    warn(1310, line, "{} is not a float.", token);
+    return true;
+  });
+}
+
 FloatSeq
 LibertyReader::parseFloatList(const std::string &float_list,
                               float scale,
                               int line)
 {
   FloatSeq values;
-  appendFloatList(float_list, values, [&](std::string_view token) {
-    warn(1310, line, "{} is not a float.", token);
-    return true;
-  });
+  appendParsedFloatList(float_list, line, values);
   scaleFloats(values, scale);
   return values;
 }

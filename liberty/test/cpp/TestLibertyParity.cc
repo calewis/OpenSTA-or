@@ -238,29 +238,10 @@ private:
       recordAxis(ax);
     if (ord == 0)
       digest_.feed(tbl->value(0, 0, 0));
-    else if (ord == 1) {
-      size_t n1 = tbl->axis1() ? tbl->axis1()->size() : 0;
-      for (size_t i = 0; i < n1; ++i)
-        digest_.feed(tbl->value(i));
-    }
-    else if (ord == 2) {
-      size_t n1 = tbl->axis1() ? tbl->axis1()->size() : 0;
-      size_t n2 = tbl->axis2() ? tbl->axis2()->size() : 0;
-      for (size_t i = 0; i < n1; ++i) {
-        for (size_t j = 0; j < n2; ++j)
-          digest_.feed(tbl->value(i, j));
-      }
-    }
-    else if (ord == 3) {
-      size_t n1 = tbl->axis1() ? tbl->axis1()->size() : 0;
-      size_t n2 = tbl->axis2() ? tbl->axis2()->size() : 0;
-      size_t n3 = tbl->axis3() ? tbl->axis3()->size() : 0;
-      for (size_t i = 0; i < n1; ++i) {
-        for (size_t j = 0; j < n2; ++j) {
-          for (size_t k = 0; k < n3; ++k)
-            digest_.feed(tbl->value(i, j, k));
-        }
-      }
+    else if (const FloatSeq *vals = tbl->values()) {
+      digest_.feed(vals->size());
+      for (float v : *vals)
+        digest_.feed(v);
     }
   }
 

@@ -910,31 +910,10 @@ TableModel::reportPvtScaleFactor(const LibertyCell *cell,
 
 ////////////////////////////////////////////////////////////////
 
-void
-Table::clear()
-{
-  if (order_ == 1)
-    values1_.clear();
-  else if (order_ == 2 || order_ == 3)
-    values_table_.clear();
-}
-
 FloatSeq *
 Table::values() const
 {
-  return (order_ == 1) ? const_cast<FloatSeq *>(&values1_) : nullptr;
-}
-
-FloatTable *
-Table::values3()
-{
-  return (order_ >= 2) ? &values_table_ : nullptr;
-}
-
-const FloatTable *
-Table::values3() const
-{
-  return (order_ >= 2) ? &values_table_ : nullptr;
+  return (order_ >= 1) ? const_cast<FloatSeq *>(&values_) : nullptr;
 }
 
 Table::Table() :
@@ -953,72 +932,31 @@ Table::Table(FloatSeq *values,
              TableAxisPtr axis1) :
   order_(1),
   value_(0.0),
-  values1_(std::move(*values)),
+  values_(std::move(*values)),
   axis1_(std::move(axis1))
 {
   delete values;
 }
 
 Table::Table(FloatSeq &&values,
-             TableAxisPtr axis1) :
-  order_(1),
-  value_(0.0),
-  values1_(std::move(values)),
-  axis1_(std::move(axis1))
-{
-}
-
-Table::Table(FloatTable &&values,
-             TableAxisPtr axis1,
-             TableAxisPtr axis2) :
-  order_(2),
-  value_(0.0),
-  values_table_(std::move(values)),
-  axis1_(std::move(axis1)),
-  axis2_(std::move(axis2))
-{
-}
-
-Table::Table(FloatTable &&values,
              TableAxisPtr axis1,
              TableAxisPtr axis2,
              TableAxisPtr axis3) :
-  order_(3),
+  order_(axis3 ? 3 : axis2 ? 2 : 1),
   value_(0.0),
-  values_table_(std::move(values)),
+  values_(std::move(values)),
   axis1_(std::move(axis1)),
   axis2_(std::move(axis2)),
   axis3_(std::move(axis3))
 {
 }
 
-Table::Table(Table &&table) noexcept :
-  order_(table.order_),
-  value_(table.value_),
-  values1_(std::move(table.values1_)),
-  values_table_(std::move(table.values_table_)),
-  axis1_(std::move(table.axis1_)),
-  axis2_(std::move(table.axis2_)),
-  axis3_(std::move(table.axis3_))
-{
-}
+Table::Table(Table &&table) noexcept = default;
 
 Table::Table(const Table &table) = default;
 
 Table &
-Table::operator=(Table &&table) noexcept
-{
-  if (this != &table) {
-    order_ = table.order_;
-    value_ = table.value_;
-    values1_ = std::move(table.values1_);
-    values_table_ = std::move(table.values_table_);
-    axis1_ = table.axis1_;
-    axis2_ = table.axis2_;
-    axis3_ = table.axis3_;
-  }
-  return *this;
-}
+Table::operator=(Table &&table) noexcept = default;
 
 void
 Table::setScaleFactorType(ScaleFactorType)
@@ -1038,27 +976,28 @@ Table::value(size_t axis_idx1,
   if (order_ == 0)
     return value_;
   if (order_ == 1)
-    return values1_[axis_idx1];
+    return values_[axis_idx1];
   if (order_ == 2)
-    return values_table_[axis_idx1][axis_idx2];
+    return values_[axis_idx1 * axis2_->size() + axis_idx2];
   // order_ == 3
   size_t row = axis_idx1 * axis2_->size() + axis_idx2;
-  return values_table_[row][axis_idx3];
+  return values_[row * axis3_->size() + axis_idx3];
 }
 
 float
 Table::value(size_t index1) const
 {
-  if (order_ != 1 || values1_.empty())
+  if (order_ != 1 || values_.empty())
     return value_;
-  return values1_[index1];
+  return values_[index1];
 }
 
 float
 Table::value(size_t axis_index1,
              size_t axis_index2) const
 {
-  return values_table_[axis_index1][axis_index2];
+  size_t stride = (order_ == 3) ? axis3_->size() : axis2_->size();
+  return values_[axis_index1 * stride + axis_index2];
 }
 
 float

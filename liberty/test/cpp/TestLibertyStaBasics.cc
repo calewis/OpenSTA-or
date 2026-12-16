@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <cmath>
@@ -1123,9 +1124,7 @@ TEST(TableVirtualTest, Table1OrderAndAxis) {
 }
 
 TEST(TableVirtualTest, Table2OrderAndAxes) {
-  FloatTable vals;
-  vals.push_back({1.0f, 2.0f});
-  vals.push_back({3.0f, 4.0f});
+  FloatSeq vals{1.0f, 2.0f, 3.0f, 4.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {0.01f, 0.02f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {0.1f, 0.2f});
   Table t(std::move(vals), ax1, ax2);
@@ -1136,9 +1135,7 @@ TEST(TableVirtualTest, Table2OrderAndAxes) {
 }
 
 TEST(TableVirtualTest, Table3OrderAndAxes) {
-  FloatTable vals;
-  vals.push_back({1.0f, 2.0f});
-  vals.push_back({3.0f, 4.0f});
+  FloatSeq vals{1.0f, 2.0f, 3.0f, 4.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {0.01f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {0.1f, 0.2f});
   auto ax3 = makeTestAxis(TableAxisVariable::related_out_total_output_net_capacitance, {1.0f});
@@ -1181,8 +1178,7 @@ TEST(TableDestructTest, Table1Destruct) {
 
 TEST(TableDestructTest, Table2Destruct) {
   ASSERT_NO_THROW(( [&](){
-  FloatTable vals;
-  vals.push_back({1.0f});
+  FloatSeq vals{1.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {0.01f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {0.1f});
   Table *t = new Table(std::move(vals), ax1, ax2);
@@ -1193,8 +1189,7 @@ TEST(TableDestructTest, Table2Destruct) {
 
 TEST(TableDestructTest, Table3Destruct) {
   ASSERT_NO_THROW(( [&](){
-  FloatTable vals;
-  vals.push_back({1.0f});
+  FloatSeq vals{1.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {0.01f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {0.1f});
   auto ax3 = makeTestAxis(TableAxisVariable::related_out_total_output_net_capacitance, {1.0f});
@@ -1252,9 +1247,7 @@ TEST(ScaleFactorsPrintTest, Print) {
 ////////////////////////////////////////////////////////////////
 
 TEST(GateTableModelCheckAxesTest, ValidAxes) {
-  FloatTable vals;
-  vals.push_back({1.0f, 2.0f});
-  vals.push_back({3.0f, 4.0f});
+  FloatSeq vals{1.0f, 2.0f, 3.0f, 4.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {0.01f, 0.02f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {0.1f, 0.2f});
   TablePtr tbl = std::make_shared<Table>(std::move(vals), ax1, ax2);
@@ -1277,9 +1270,7 @@ TEST(GateTableModelCheckAxesTest, Table0NoAxes) {
 }
 
 TEST(CheckTableModelCheckAxesTest, ValidAxes) {
-  FloatTable vals;
-  vals.push_back({1.0f, 2.0f});
-  vals.push_back({3.0f, 4.0f});
+  FloatSeq vals{1.0f, 2.0f, 3.0f, 4.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::related_pin_transition, {0.01f, 0.02f});
   auto ax2 = makeTestAxis(TableAxisVariable::constrained_pin_transition, {0.1f, 0.2f});
   TablePtr tbl = std::make_shared<Table>(std::move(vals), ax1, ax2);
@@ -1321,9 +1312,7 @@ TEST(ReceiverModelCheckAxesTest, Table0NoAxis) {
 
 TEST(DriverWaveformTest, CreateAndName) {
   // DriverWaveform::waveform() expects a Table with axis1=slew, axis2=voltage (order 2)
-  FloatTable vals;
-  vals.push_back({0.0f, 1.0f});
-  vals.push_back({0.5f, 1.5f});
+  FloatSeq vals{0.0f, 1.0f, 0.5f, 1.5f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {0.1f, 0.2f});
   auto ax2 = makeTestAxis(TableAxisVariable::normalized_voltage, {0.0f, 1.0f});
   TablePtr tbl = std::make_shared<Table>(std::move(vals), ax1, ax2);
@@ -1829,9 +1818,7 @@ TEST(TableLookupTest, Table1FindValue) {
 }
 
 TEST(TableLookupTest, Table2FindValue) {
-  FloatTable vals;
-  vals.push_back({1.0f, 2.0f});
-  vals.push_back({3.0f, 4.0f});
+  FloatSeq vals{1.0f, 2.0f, 3.0f, 4.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {1.0f, 2.0f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {10.0f, 20.0f});
   Table t(std::move(vals), ax1, ax2);
@@ -1840,9 +1827,7 @@ TEST(TableLookupTest, Table2FindValue) {
 }
 
 TEST(TableLookupTest, Table3Value) {
-  FloatTable vals;
-  vals.push_back({1.0f, 2.0f});
-  vals.push_back({3.0f, 4.0f});
+  FloatSeq vals{1.0f, 2.0f, 3.0f, 4.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {0.01f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {0.1f, 0.2f});
   auto ax3 = makeTestAxis(TableAxisVariable::related_out_total_output_net_capacitance, {1.0f});
@@ -2055,9 +2040,7 @@ TEST(Table1SpecificTest, ValueByIndex) {
 ////////////////////////////////////////////////////////////////
 
 TEST(Table2SpecificTest, ValueByTwoIndices) {
-  FloatTable vals;
-  vals.push_back({1.0f, 2.0f});
-  vals.push_back({3.0f, 4.0f});
+  FloatSeq vals{1.0f, 2.0f, 3.0f, 4.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {1.0f, 2.0f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {10.0f, 20.0f});
   Table t(std::move(vals), ax1, ax2);
@@ -2065,8 +2048,9 @@ TEST(Table2SpecificTest, ValueByTwoIndices) {
   EXPECT_FLOAT_EQ(t.value(0, 1), 2.0f);
   EXPECT_FLOAT_EQ(t.value(1, 0), 3.0f);
   EXPECT_FLOAT_EQ(t.value(1, 1), 4.0f);
-  FloatTable *vals3 = t.values3();
-  EXPECT_NE(vals3, nullptr);
+  FloatSeq *flat = t.values();
+  ASSERT_NE(flat, nullptr);
+  EXPECT_EQ(flat->size(), 4u);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -2667,9 +2651,7 @@ TEST_F(StaLibertyTest, Table1Report) {
 
 TEST_F(StaLibertyTest, Table2Report) {
   ASSERT_NO_THROW(( [&](){
-  FloatTable vals;
-  vals.push_back({1.0f, 2.0f});
-  vals.push_back({3.0f, 4.0f});
+  FloatSeq vals{1.0f, 2.0f, 3.0f, 4.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {0.01f, 0.02f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {0.1f, 0.2f});
   Table t(std::move(vals), ax1, ax2);
@@ -2682,9 +2664,7 @@ TEST_F(StaLibertyTest, Table2Report) {
 
 TEST_F(StaLibertyTest, Table3Report) {
   ASSERT_NO_THROW(( [&](){
-  FloatTable vals;
-  vals.push_back({1.0f, 2.0f});
-  vals.push_back({3.0f, 4.0f});
+  FloatSeq vals{1.0f, 2.0f, 3.0f, 4.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {0.01f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {0.1f, 0.2f});
   auto ax3 = makeTestAxis(TableAxisVariable::related_out_total_output_net_capacitance, {1.0f});
@@ -2716,9 +2696,7 @@ TEST_F(StaLibertyTest, Table1ReportValueWithCell) {
 TEST_F(StaLibertyTest, Table2ReportValueWithCell) {
   LibertyCell *buf = lib_->findLibertyCell("BUF_X1");
   ASSERT_NE(buf, nullptr);
-  FloatTable vals;
-  vals.push_back({1.0f, 2.0f});
-  vals.push_back({3.0f, 4.0f});
+  FloatSeq vals{1.0f, 2.0f, 3.0f, 4.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {0.01f, 0.02f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {0.1f, 0.2f});
   Table t(std::move(vals), ax1, ax2);
@@ -2732,9 +2710,7 @@ TEST_F(StaLibertyTest, Table2ReportValueWithCell) {
 TEST_F(StaLibertyTest, Table3ReportValueWithCell) {
   LibertyCell *buf = lib_->findLibertyCell("BUF_X1");
   ASSERT_NE(buf, nullptr);
-  FloatTable vals;
-  vals.push_back({1.0f, 2.0f});
-  vals.push_back({3.0f, 4.0f});
+  FloatSeq vals{1.0f, 2.0f, 3.0f, 4.0f};
   auto ax1 = makeTestAxis(TableAxisVariable::input_net_transition, {0.01f});
   auto ax2 = makeTestAxis(TableAxisVariable::total_output_net_capacitance, {0.1f, 0.2f});
   auto ax3 = makeTestAxis(TableAxisVariable::related_out_total_output_net_capacitance, {1.0f});

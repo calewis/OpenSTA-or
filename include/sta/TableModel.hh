@@ -48,7 +48,6 @@ class TableAxis;
 class OutputWaveforms;
 
 using FloatSeq = std::vector<float>;
-using FloatTable = std::vector<FloatSeq>;
 // Sequence of 1D tables (order 1).
 using Table1Seq = std::vector<Table*>;
 using Waveform = Table;
@@ -238,14 +237,9 @@ public:
   Table(FloatSeq *values,
         TableAxisPtr axis1);
   Table(FloatSeq &&values,
-        TableAxisPtr axis1);
-  Table(FloatTable &&values,
         TableAxisPtr axis1,
-        TableAxisPtr axis2);
-  Table(FloatTable &&values,
-        TableAxisPtr axis1,
-        TableAxisPtr axis2,
-        TableAxisPtr axis3);
+        TableAxisPtr axis2 = nullptr,
+        TableAxisPtr axis3 = nullptr);
   Table(Table &&table) noexcept;
   Table(const Table &table);
   Table &operator=(Table &&table) noexcept;
@@ -299,14 +293,10 @@ public:
   void report(const Units *units,
               Report *report) const;
 
-  // Order 1: pointer to value sequence (nullptr if not order 1).
+  // Order >= 1: pointer to row-major flat value sequence (nullptr if order 0).
   FloatSeq *values() const;
-  // Order 2 and 3: pointer to value table (nullptr otherwise).
-  FloatTable *values3();
-  const FloatTable *values3() const;
 
 private:
-  void clear();
   float findValueOrder2(float axis_value1, float axis_value2) const;
   float findValueOrder3(float axis_value1, float axis_value2, float axis_value3) const;
   std::string reportValueOrder0(std::string_view result_name,
@@ -339,9 +329,8 @@ private:
                                 int digits) const;
 
   int order_;
-  float value_;              // order 0 only
-  FloatSeq values1_;         // order 1 only
-  FloatTable values_table_;  // order 2 and 3
+  float value_;      // order 0 only
+  FloatSeq values_;  // row-major flat storage for order 1, 2, and 3
   TableAxisPtr axis1_;
   TableAxisPtr axis2_;
   TableAxisPtr axis3_;

@@ -980,15 +980,7 @@ TEST(Table2Test, BilinearInterpolation) {
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::total_output_net_capacitance, std::move(axis2_vals));
 
-  FloatTable values;
-  FloatSeq row0;
-  row0.push_back(0.0f);
-  row0.push_back(4.0f);
-  values.push_back(std::move(row0));
-  FloatSeq row1;
-  row1.push_back(2.0f);
-  row1.push_back(6.0f);
-  values.push_back(std::move(row1));
+  FloatSeq values{0.0f, 4.0f, 2.0f, 6.0f};
 
   Table table(std::move(values), axis1, axis2);
   EXPECT_EQ(table.order(), 2);
@@ -1015,11 +1007,7 @@ TEST(Table2Test, SingleRowInterpolation) {
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::total_output_net_capacitance, std::move(axis2_vals));
 
-  FloatTable values;
-  FloatSeq row0;
-  row0.push_back(10.0f);
-  row0.push_back(30.0f);
-  values.push_back(std::move(row0));
+  FloatSeq values{10.0f, 30.0f};
 
   Table table(std::move(values), axis1, axis2);
   // Size1==1, so use axis2 only interpolation
@@ -1038,13 +1026,7 @@ TEST(Table2Test, SingleColumnInterpolation) {
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::total_output_net_capacitance, std::move(axis2_vals));
 
-  FloatTable values;
-  FloatSeq row0;
-  row0.push_back(10.0f);
-  values.push_back(std::move(row0));
-  FloatSeq row1;
-  row1.push_back(30.0f);
-  values.push_back(std::move(row1));
+  FloatSeq values{10.0f, 30.0f};
 
   Table table(std::move(values), axis1, axis2);
   // Size2==1, so use axis1 only interpolation
@@ -1062,10 +1044,7 @@ TEST(Table2Test, SingleCellValue) {
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::total_output_net_capacitance, std::move(axis2_vals));
 
-  FloatTable values;
-  FloatSeq row0;
-  row0.push_back(42.0f);
-  values.push_back(std::move(row0));
+  FloatSeq values{42.0f};
 
   Table table(std::move(values), axis1, axis2);
   EXPECT_FLOAT_EQ(table.findValue(0.0f, 0.0f, 0.0f), 42.0f);
@@ -1574,9 +1553,9 @@ TEST(TimingArcAttrsTest, DestructorCleanup) {
 ////////////////////////////////////////////////////////////////
 
 TEST(Table3Test, BasicConstruction) {
-  // Table3 extends Table2: values_ is FloatTable* (Vector<FloatSeq*>)
-  // Layout: values_[axis1_idx * axis2_size + axis2_idx][axis3_idx]
-  // For a 2x2x2 table: 4 rows of 2 elements each
+  // Table3 flat row-major layout:
+  // values_[(axis1_idx * axis2_size + axis2_idx) * axis3_size + axis3_idx]
+  // For a 2x2x2 table: 4 rows of 2 elements each (8 floats)
   FloatSeq ax1_vals;
   ax1_vals.push_back(0.1f); ax1_vals.push_back(0.5f);
   FloatSeq ax2_vals;
@@ -1587,15 +1566,8 @@ TEST(Table3Test, BasicConstruction) {
   auto axis2 = std::make_shared<TableAxis>(TableAxisVariable::total_output_net_capacitance, std::move(ax2_vals));
   auto axis3 = std::make_shared<TableAxis>(TableAxisVariable::related_pin_transition, std::move(ax3_vals));
 
-  // 2x2x2: values_[axis1*axis2_size + axis2][axis3]
   // row0 = (0,0) -> {1,2}, row1 = (0,1) -> {3,4}, row2 = (1,0) -> {5,6}, row3 = (1,1) -> {7,8}
-  FloatTable values;
-  FloatSeq row0; row0.push_back(1.0f); row0.push_back(2.0f);
-  FloatSeq row1; row1.push_back(3.0f); row1.push_back(4.0f);
-  FloatSeq row2; row2.push_back(5.0f); row2.push_back(6.0f);
-  FloatSeq row3; row3.push_back(7.0f); row3.push_back(8.0f);
-  values.push_back(std::move(row0)); values.push_back(std::move(row1));
-  values.push_back(std::move(row2)); values.push_back(std::move(row3));
+  FloatSeq values{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
 
   Table tbl(std::move(values), axis1, axis2, axis3);
 
@@ -1620,13 +1592,8 @@ TEST(Table3Test, FindValue) {
   auto axis2 = std::make_shared<TableAxis>(TableAxisVariable::total_output_net_capacitance, std::move(ax2_vals));
   auto axis3 = std::make_shared<TableAxis>(TableAxisVariable::related_pin_transition, std::move(ax3_vals));
 
-  // All values 1.0 in a 2x2x2 table (4 rows of 2)
-  FloatTable values;
-  for (int i = 0; i < 4; i++) {
-    FloatSeq row;
-    row.push_back(1.0f); row.push_back(1.0f);
-    values.push_back(std::move(row));
-  }
+  // All values 1.0 in a 2x2x2 table (8 floats)
+  FloatSeq values(8, 1.0f);
 
   Table tbl(std::move(values), axis1, axis2, axis3);
 
@@ -1666,10 +1633,7 @@ TEST(TableModelTest, Order2) {
   ax2_vals.push_back(0.1f); ax2_vals.push_back(1.0f);
   auto axis1 = std::make_shared<TableAxis>(TableAxisVariable::input_transition_time, std::move(ax1_vals));
   auto axis2 = std::make_shared<TableAxis>(TableAxisVariable::total_output_net_capacitance, std::move(ax2_vals));
-  FloatTable values;
-  FloatSeq row0; row0.push_back(1.0f); row0.push_back(2.0f);
-  FloatSeq row1; row1.push_back(3.0f); row1.push_back(4.0f);
-  values.push_back(std::move(row0)); values.push_back(std::move(row1));
+  FloatSeq values{1.0f, 2.0f, 3.0f, 4.0f};
   TablePtr tbl = std::make_shared<Table>(std::move(values), axis1, axis2);
   TableModel model(tbl, nullptr, ScaleFactorType::cell, RiseFall::rise());
   EXPECT_EQ(model.order(), 2);
@@ -1950,10 +1914,7 @@ TEST_F(LinearModelTest, Table2ReportValue) {
     TableAxisVariable::input_transition_time, std::move(ax1_vals));
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::total_output_net_capacitance, std::move(ax2_vals));
-  FloatTable values;
-  FloatSeq row0; row0.push_back(1.0f); row0.push_back(2.0f);
-  FloatSeq row1; row1.push_back(3.0f); row1.push_back(4.0f);
-  values.push_back(std::move(row0)); values.push_back(std::move(row1));
+  FloatSeq values{1.0f, 2.0f, 3.0f, 4.0f};
   Table tbl(std::move(values), axis1, axis2);
 
   const Units *units = lib_->units();
@@ -1978,11 +1939,10 @@ TEST_F(LinearModelTest, Table3ReportValue) {
   auto axis3 = std::make_shared<TableAxis>(
     TableAxisVariable::related_pin_transition, std::move(ax3_vals));
 
-  FloatTable values;
+  FloatSeq values;
   for (int i = 0; i < 4; i++) {
-    FloatSeq row;
-    row.push_back(1.0f + i); row.push_back(2.0f + i);
-    values.push_back(std::move(row));
+    values.push_back(1.0f + i);
+    values.push_back(2.0f + i);
   }
   Table tbl(std::move(values), axis1, axis2, axis3);
 
@@ -2353,10 +2313,7 @@ TEST(Table2Test, FindValueInterpolation) {
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::total_output_net_capacitance, std::move(ax2_vals));
 
-  FloatTable values;
-  FloatSeq row0; row0.push_back(1.0f); row0.push_back(3.0f);
-  FloatSeq row1; row1.push_back(5.0f); row1.push_back(7.0f);
-  values.push_back(std::move(row0)); values.push_back(std::move(row1));
+  FloatSeq values{1.0f, 3.0f, 5.0f, 7.0f};
   Table tbl(std::move(values), axis1, axis2);
 
   // Center should be average of all corners: (1+3+5+7)/4 = 4
@@ -2399,10 +2356,7 @@ TEST(GateTableModelTest, CheckAxesOrder2) {
     TableAxisVariable::input_transition_time, std::move(ax1_vals));
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::total_output_net_capacitance, std::move(ax2_vals));
-  FloatTable values;
-  FloatSeq row0; row0.push_back(1.0f); row0.push_back(2.0f);
-  FloatSeq row1; row1.push_back(3.0f); row1.push_back(4.0f);
-  values.push_back(std::move(row0)); values.push_back(std::move(row1));
+  FloatSeq values{1.0f, 2.0f, 3.0f, 4.0f};
   TablePtr tbl = std::make_shared<Table>(std::move(values), axis1, axis2);
   TableModel tbl_model(tbl, nullptr, ScaleFactorType::cell, RiseFall::rise());
   EXPECT_TRUE(GateTableModel::checkAxes(&tbl_model));
@@ -2489,10 +2443,7 @@ TEST(TableModelTest, FindValueOrder2) {
     TableAxisVariable::input_transition_time, std::move(ax1_vals));
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::total_output_net_capacitance, std::move(ax2_vals));
-  FloatTable values;
-  FloatSeq row0; row0.push_back(1.0f); row0.push_back(3.0f);
-  FloatSeq row1; row1.push_back(5.0f); row1.push_back(7.0f);
-  values.push_back(std::move(row0)); values.push_back(std::move(row1));
+  FloatSeq values{1.0f, 3.0f, 5.0f, 7.0f};
   TablePtr tbl = std::make_shared<Table>(std::move(values), axis1, axis2);
   TableModel model(tbl, nullptr, ScaleFactorType::cell, RiseFall::rise());
 
@@ -2892,10 +2843,7 @@ TEST(LibertyLibraryTest, CheckSlewDegradationAxesOrder2) {
     TableAxisVariable::output_pin_transition, std::move(ax1_vals));
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::connect_delay, std::move(ax2_vals));
-  FloatTable values;
-  FloatSeq row0; row0.push_back(0.1f); row0.push_back(0.2f);
-  FloatSeq row1; row1.push_back(0.3f); row1.push_back(0.4f);
-  values.push_back(std::move(row0)); values.push_back(std::move(row1));
+  FloatSeq values{0.1f, 0.2f, 0.3f, 0.4f};
   TablePtr tbl = std::make_shared<Table>(std::move(values), axis1, axis2);
   TableModel tbl_model(tbl, nullptr, ScaleFactorType::cell, RiseFall::rise());
   EXPECT_TRUE(LibertyLibrary::checkSlewDegradationAxes(&tbl_model));
@@ -2910,10 +2858,7 @@ TEST(LibertyLibraryTest, CheckSlewDegradationAxesOrder2Reversed) {
     TableAxisVariable::connect_delay, std::move(ax1_vals));
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::output_pin_transition, std::move(ax2_vals));
-  FloatTable values;
-  FloatSeq row0; row0.push_back(0.1f); row0.push_back(0.2f);
-  FloatSeq row1; row1.push_back(0.3f); row1.push_back(0.4f);
-  values.push_back(std::move(row0)); values.push_back(std::move(row1));
+  FloatSeq values{0.1f, 0.2f, 0.3f, 0.4f};
   TablePtr tbl = std::make_shared<Table>(std::move(values), axis1, axis2);
   TableModel tbl_model(tbl, nullptr, ScaleFactorType::cell, RiseFall::rise());
   EXPECT_TRUE(LibertyLibrary::checkSlewDegradationAxes(&tbl_model));
@@ -3522,10 +3467,7 @@ TEST(InternalPowerModelTest, PowerLookupOrder2) {
     TableAxisVariable::input_transition_time, std::move(ax1_vals));
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::total_output_net_capacitance, std::move(ax2_vals));
-  FloatTable values;
-  FloatSeq row0; row0.push_back(1.0f); row0.push_back(2.0f);
-  FloatSeq row1; row1.push_back(3.0f); row1.push_back(4.0f);
-  values.push_back(std::move(row0)); values.push_back(std::move(row1));
+  FloatSeq values{1.0f, 2.0f, 3.0f, 4.0f};
   TablePtr tbl = std::make_shared<Table>(std::move(values), axis1, axis2);
   auto table_model = std::make_shared<TableModel>(tbl, nullptr,
                                                   ScaleFactorType::internal_power,
@@ -3563,10 +3505,7 @@ TEST(GateTableModelTest, CheckAxesOrder2BadAxis) {
     TableAxisVariable::input_transition_time, std::move(ax1_vals));
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::path_depth, std::move(ax2_vals));
-  FloatTable values;
-  FloatSeq row0; row0.push_back(1.0f); row0.push_back(2.0f);
-  FloatSeq row1; row1.push_back(3.0f); row1.push_back(4.0f);
-  values.push_back(std::move(row0)); values.push_back(std::move(row1));
+  FloatSeq values{1.0f, 2.0f, 3.0f, 4.0f};
   TablePtr tbl = std::make_shared<Table>(std::move(values), axis1, axis2);
   TableModel tbl_model(tbl, nullptr, ScaleFactorType::cell, RiseFall::rise());
   EXPECT_FALSE(GateTableModel::checkAxes(&tbl_model));
@@ -3764,10 +3703,10 @@ TEST(Table1ExtraTest, Axis1ptr) {
 }
 
 ////////////////////////////////////////////////////////////////
-// Table2 values3 and specific value access
+// Table2 flat values and specific value access
 ////////////////////////////////////////////////////////////////
 
-TEST(Table2Test, Values3Pointer) {
+TEST(Table2Test, FlatValuesPointer) {
   FloatSeq ax1_vals;
   ax1_vals.push_back(0.0f); ax1_vals.push_back(1.0f);
   FloatSeq ax2_vals;
@@ -3776,14 +3715,12 @@ TEST(Table2Test, Values3Pointer) {
     TableAxisVariable::input_net_transition, std::move(ax1_vals));
   auto axis2 = std::make_shared<TableAxis>(
     TableAxisVariable::total_output_net_capacitance, std::move(ax2_vals));
-  FloatTable values;
-  FloatSeq row0; row0.push_back(1.0f); row0.push_back(2.0f);
-  FloatSeq row1; row1.push_back(3.0f); row1.push_back(4.0f);
-  values.push_back(std::move(row0)); values.push_back(std::move(row1));
+  FloatSeq values{1.0f, 2.0f, 3.0f, 4.0f};
   Table tbl(std::move(values), axis1, axis2);
-  FloatTable *v3 = tbl.values3();
-  EXPECT_NE(v3, nullptr);
-  EXPECT_EQ(v3->size(), 2u);
+  FloatSeq *v = tbl.values();
+  ASSERT_NE(v, nullptr);
+  EXPECT_EQ(v->size(), 4u);
+  EXPECT_FLOAT_EQ((*v)[2], 3.0f);
 }
 
 ////////////////////////////////////////////////////////////////

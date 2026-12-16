@@ -17,6 +17,11 @@ search.
 `Sdc::inputDelayPinMap()` and `Sdc::outputDelaysPinMap()`) now use
 `std::unordered_map` instead of `std::map`.
 
+`Table` now stores 1D, 2D, and 3D tables in a single flat row-major
+`FloatSeq` instead of a nested `FloatTable` (`std::vector<FloatSeq>`).
+`FloatTable` and `Table::values3()` have been removed; use
+`Table::values()` or `Table::value(...)` instead.
+
 ## 2026/12/04
 
 `Sim::evalExpr` accepts an optional `Bdd *bdd_mgr = nullptr` parameter for
