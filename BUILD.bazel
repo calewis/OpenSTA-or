@@ -15,23 +15,6 @@ package(
     #    features = ["layering_check"],
 )
 
-# Liberty Parser
-genlex(
-    name = "LibertyLex",
-    src = "liberty/LibertyLex.ll",
-    out = "liberty/LibertyLex.cc",
-    prefix = "LibertyLex_",
-)
-
-genyacc(
-    name = "LibertyParser",
-    src = "liberty/LibertyParse.yy",
-    extra_outs = ["liberty/LibertyLocation.hh"],
-    header_out = "liberty/LibertyParse.hh",
-    prefix = "LibertyParse_",
-    source_out = "liberty/LibertyParse.cc",
-)
-
 # Spef scan/parse.
 genlex(
     name = "SpefLex",
@@ -245,9 +228,6 @@ tcl_wrap_cc(
 )
 
 parser_cc = [
-    # Liberty Parser
-    ":liberty/LibertyLex.cc",
-    ":liberty/LibertyParse.cc",
     # Spef scan/parse.
     ":parasitics/SpefLex.cc",
     ":parasitics/SpefParse.cc",
@@ -263,9 +243,6 @@ parser_cc = [
 ]
 
 parser_headers = [
-    # Liberty Parser
-    ":liberty/LibertyParse.hh",
-    ":liberty/LibertyLocation.hh",
     # Spef scan/parse.
     ":parasitics/SpefParse.hh",
     ":parasitics/SpefLocation.hh",

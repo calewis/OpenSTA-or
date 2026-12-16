@@ -43,7 +43,6 @@ class LibertySimpleAttr;
 class LibertyComplexAttr;
 class LibertyAttrValue;
 class LibertyVariable;
-class LibertyScanner;
 
 using LibertyGroupSeq = std::vector<LibertyGroup*>;
 using LibertySubGroupMap = std::map<std::string, LibertyGroupSeq, std::less<>>;
@@ -67,6 +66,7 @@ public:
   LibertyParser(std::string_view filename,
                 LibertyGroupVisitor *library_visitor,
                 Report *report);
+  ~LibertyParser();
   const std::string &filename() const { return filename_; }
   void setFilename(std::string_view filename);
   Report *report() const { return report_; }

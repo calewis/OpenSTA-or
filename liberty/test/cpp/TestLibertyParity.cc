@@ -1277,4 +1277,163 @@ TEST_F(LibertyParityTest, GetAttrFloatNumericVariables)
   }
 }
 
+TEST_F(LibertyParityTest, ChunkBoundariesAndBlockComments)
+{
+  const std::string hdr = parityLibHeader("reg_bounds");
+
+  // 1. Quoted float list + expr op across 256 KiB chunk refill.
+  {
+    std::string pre = hdr
+      + "  lu_table_template(t2x2) { variable_1 : input_net_transition ; "
+        "variable_2 : total_output_net_capacitance ; "
+        "index_1(\"0.01, 0.10\") ; index_2(\"0.01, 0.10\") ; }\n"
+        "  cell(C_UAF) { pin(A) { direction : input ; }\n"
+        "    pin(Y) { direction : output ; timing() { related_pin : A ; /* ";
+    std::string tail = std::string("\"0.1, 0.2\"") + std::string(350, ' ')
+      + "+ \"0.3\", \"0.4, 0.5\") ; }\n"
+        "  rise_transition(t2x2) { values(\"0.1, 0.2\", \"0.3, 0.4\") ; } } } }\n"
+        "  /* " + std::string(270000, 'Z') + " */\n}\n";
+    ParityReadOutcome res = evalLib(writeTempFile(
+      padToOffset(pre, kChunkBoundary - 400, " */\n  cell_rise(t2x2) { values(", tail),
+      "_reg_uaf.lib").path());
+    ASSERT_NE(res.lib, nullptr);
+    EXPECT_FALSE(res.hasWarning("ZZZZZZZZ"));
+    EXPECT_FALSE(res.hasWarning("has 3 rows"));
+    EXPECT_TRUE(res.hasWarning("0.2+0.3 is not a float"));
+  }
+
+  // 2. Unquoted >256B identifier crossing 256 KiB chunk boundary.
+  {
+    std::string long_name = "CELL_" + std::string(295, 'A');
+    std::string text = padToOffset(
+      hdr + "  /* ", kChunkBoundary - 256, " */\n  cell(",
+      long_name + ") { area : 1.0 ; cell_footprint : " + long_name
+      + " ; pin(A) { direction : input ; } }\n}\n");
+    checkAllFormats(text, "reg_long", kFmtBlib, [&](const ParityReadOutcome &r) {
+      ASSERT_NE(r.lib, nullptr);
+      LibertyCell *c = r.lib->findLibertyCell(long_name);
+      ASSERT_NE(c, nullptr);
+      EXPECT_EQ(c->footprint(), long_name);
+    });
+  }
+
+  // 3. Spaced include_file near 256 KiB boundary.
+  {
+    ParityTempFile inc_f = writeTempFile(parityMinCell("INC_C"), "_reg_inc.lib");
+    LibertyLibrary *lib = loadLib(writeTempFile(
+      padToOffset(hdr + "  /* ", kChunkBoundary - 16, " */\n",
+                  "include_file      (" + inc_f.path() + ");\n}\n"),
+      "_reg_main_inc.lib").path());
+    ASSERT_NE(lib, nullptr);
+    EXPECT_NE(lib->findLibertyCell("INC_C"), nullptr);
+  }
+
+  // 4. Block-comment '*' at exact byte 262143 (*/, **/, *\n*/, chunk guard).
+  for (const char *payload : {"*/", "**/", "*\n*/"}) {
+    std::string text = padToOffset(
+      hdr + "  /* ", kChunkBoundary - 1, "",
+      std::string(payload) + "\n" + parityMinCell("AFTER_CMT") + "}\n");
+    ASSERT_EQ(text[kChunkBoundary - 1], '*');
+    checkAllFormats(text, "reg_cmt", kFmtBlib, [](const ParityReadOutcome &r) {
+      ASSERT_NE(r.lib, nullptr);
+      EXPECT_NE(r.lib->findLibertyCell("AFTER_CMT"), nullptr);
+    });
+  }
+  std::string mid = " */\n" + parityMinCell("MUST_NOT_DROP") + "  /* ";
+  std::string nodrop = padToOffset(
+    hdr + "  /* ", kChunkBoundary - 1, "",
+    "*" + mid + std::string(kChunkBoundary - mid.size() + 20u, 'y')
+    + "*/\n" + parityMinCell("SURVIVING_CELL") + "}\n");
+  ASSERT_EQ(nodrop[kChunkBoundary - 1], '*');
+  ASSERT_EQ(nodrop[kChunkBoundary], ' ');
+  checkAllFormats(nodrop, "reg_nodrop", kFmtGzip | kFmtBlib,
+                  [](const ParityReadOutcome &r) {
+    ASSERT_NE(r.lib, nullptr);
+    EXPECT_NE(r.lib->findLibertyCell("MUST_NOT_DROP"), nullptr);
+    EXPECT_NE(r.lib->findLibertyCell("SURVIVING_CELL"), nullptr);
+  });
+}
+
+#if defined(__unix__) || defined(__APPLE__)
+template <typename Fn>
+static decltype(auto)
+withFifoWriter(const std::string &fifo, std::string_view payload,
+               size_t chunk_bytes, Fn &&reader)
+{
+  struct JoinGuard { std::thread &t; ~JoinGuard() { t.join(); } };
+  std::thread writer([&fifo, payload, chunk_bytes]() {
+    int fd = ::open(fifo.c_str(), O_WRONLY);
+    if (fd >= 0) {
+      for (size_t off = 0; off < payload.size();) {
+        size_t n = chunk_bytes ? std::min(chunk_bytes, payload.size() - off)
+                               : payload.size() - off;
+        ssize_t w = ::write(fd, payload.data() + off, n);
+        if (w <= 0)
+          break;
+        off += static_cast<size_t>(w);
+      }
+      ::close(fd);
+    }
+  });
+  JoinGuard guard{writer};
+  return reader();
+}
+#endif
+
+TEST_F(LibertyParityTest, FifoStreamingAndConcatGzip)
+{
+  const std::string lib_text = parityWrapLib("reg_fifo", parityMinCell("FIFO_C1"));
+  ParityTempFile src_lib = writeTempFile(lib_text, "_reg_fifo.lib");
+  std::string blib_bytes = readFileBytes(writeTempBlib(src_lib.path(), "_reg_fifo.blib").path());
+  ASSERT_GT(blib_bytes.size(), 32u);
+  std::string text_gz = gzipCompressBytes(lib_text);
+  std::string blib_gz = gzipCompressBytes(blib_bytes);
+  ASSERT_FALSE(text_gz.empty() || blib_gz.empty());
+
+#if defined(__unix__) || defined(__APPLE__)
+  struct FifoCase { const char *tag; std::string_view bytes; size_t chunk; };
+  for (const FifoCase &fc : {FifoCase{"text", lib_text, 16},
+                             FifoCase{"text_gzip", text_gz, 0},
+                             FifoCase{"binary", blib_bytes, 0},
+                             FifoCase{"binary_gzip", blib_gz, 0}}) {
+    SCOPED_TRACE(fc.tag);
+    ParityTempFile fifo(std::string("_reg_fifo_") + fc.tag + ".pipe");
+    ASSERT_EQ(::mkfifo(fifo.c_str(), 0600), 0);
+    LibertyLibrary *lib = withFifoWriter(
+      fifo.path(), fc.bytes, fc.chunk, [&] { return loadLib(fifo.path()); });
+    ASSERT_NE(lib, nullptr);
+    EXPECT_NE(lib->findLibertyCell("FIFO_C1"), nullptr);
+    EXPECT_GT(withFifoWriter(fifo.path(), fc.bytes, fc.chunk,
+                             [&] { return scanStatements(fifo.path()).groups; }), 0u);
+  }
+#endif
+
+  auto corruptCrc = [](std::string gz) {
+    gz[gz.size() - 5] ^= 0xff;  // High byte of RFC 1952 CRC32 (before 4-byte ISIZE).
+    return gz;
+  };
+  EXPECT_THROW(loadLib(writeTempFile(corruptCrc(blib_gz), "_bad_crc.blib.gz").path()), Exception);
+  EXPECT_THROW(loadLib(writeTempFile(corruptCrc(text_gz), "_bad_crc.lib.gz").path()), Exception);
+
+  // End member 1 at kChunkBoundary - 1 so member 2's 0x1f 0x8b straddles the chunk boundary.
+  const std::string prefix = parityLibHeader("reg_concat") + "  /* ";
+  const std::string suffix = " */\n";
+  constexpr size_t kTarget = kChunkBoundary - 1;
+  // Seed for 18B gzip wrapper + 4x5B DEFLATE stored-block headers; loop adjusts.
+  size_t fill_len = kTarget - (18 + 4 * 5) - prefix.size() - suffix.size();
+  std::string m1_gz;
+  for (int i = 0; i < 4 && m1_gz.size() != kTarget; ++i) {
+    m1_gz = gzipCompressBytes(prefix + std::string(fill_len, 'a') + suffix, Z_NO_COMPRESSION);
+    ASSERT_FALSE(m1_gz.empty());
+    fill_len = fill_len + kTarget - m1_gz.size();
+  }
+  ASSERT_EQ(m1_gz.size(), kTarget);
+  std::string m2_gz = gzipCompressBytes(parityMinCell("CONCAT_BOUNDARY") + "}\n");
+  ASSERT_FALSE(m2_gz.empty());
+  LibertyLibrary *lib = loadLib(writeTempFile(m1_gz + m2_gz, "_reg_concat.lib.gz").path());
+  ASSERT_NE(lib, nullptr);
+  EXPECT_NE(lib->findLibertyCell("CONCAT_BOUNDARY"), nullptr);
+}
+
+
 } // namespace sta

@@ -4,7 +4,7 @@
 #include "LibertyBinaryReader.hh"
 
 #include <cstring>
-#include <istream>
+#include <memory>
 #include <string_view>
 #include <vector>
 
@@ -17,173 +17,331 @@
 
 namespace sta {
 
-// Header is magic(8) + version(4) + source path length(4) + source path
-// + source hash(8) + string table offset(8).
-static constexpr size_t min_header_size = 32;
-// The fields after the source path length, not counting the path itself.
-static constexpr size_t header_tail_size = 16;
-// readLibertyBinaryHeader reads this much of the file, enough for any path.
-static constexpr size_t header_prefix_size = 64 * 1024;
-// A string table entry is at least length(4) + index(4).
-static constexpr size_t min_string_entry_size = 8;
-// The smallest encoded value is a type byte + 4 bytes of payload.
-static constexpr size_t min_value_size = 5;
-// Far above normal Liberty nesting; bounds recursion for malformed input.
-static constexpr int max_group_depth = 1000;
+namespace {
 
-BinaryCursor::BinaryCursor(const char *data,
-                           size_t size) :
-  ptr_(data),
-  end_(data + size),
-  start_(data)
-{
-}
-
-uint8_t
-BinaryCursor::readU8()
-{
-  return static_cast<uint8_t>(*ptr_++);
-}
-
-uint32_t
-BinaryCursor::readU32()
-{
-  uint32_t val;
-  std::memcpy(&val, ptr_, sizeof(val));
-  ptr_ += sizeof(val);
-  return val;
-}
-
-uint64_t
-BinaryCursor::readU64()
-{
-  uint64_t val;
-  std::memcpy(&val, ptr_, sizeof(val));
-  ptr_ += sizeof(val);
-  return val;
-}
-
-float
-BinaryCursor::readFloat()
-{
-  float val;
-  std::memcpy(&val, ptr_, sizeof(val));
-  ptr_ += sizeof(val);
-  return val;
-}
+constexpr size_t min_header_size = 32;
+constexpr size_t header_tail_size = 16;
+constexpr size_t header_prefix_size = 64 * 1024;
+constexpr size_t min_string_entry_size = 8;
+constexpr size_t min_value_size = 5;
+constexpr int max_group_depth = 1000;
 
 void
-BinaryCursor::readBytes(char *dest,
-                        size_t len)
-{
-  std::memcpy(dest, ptr_, len);
-  ptr_ += len;
-}
-
-void
-BinaryCursor::seek(size_t offset)
-{
-  ptr_ = start_ + offset;
-}
-
-void
-BinaryCursor::setPtr(const char *ptr)
-{
-  ptr_ = ptr;
-}
-
-////////////////////////////////////////////////////////////////
-
-LibertyBinaryReader::LibertyBinaryReader(LibertyGroupVisitor *visitor,
-                                         std::string_view filename,
-                                         Report *report) :
-  parser_(filename, visitor, report),
-  cursor_(nullptr, 0)
-{
-}
-
-// A malformed file errors out of read() with groups still open, and the
-// parser does not free them. After a complete read none are open.
-LibertyBinaryReader::~LibertyBinaryReader()
-{
-  parser_.deleteGroups();
-}
-
-void
-LibertyBinaryReader::corruptError()
-{
-  corruptError(parser_.filename(), parser_.report());
-}
-
-void
-LibertyBinaryReader::corruptError(std::string_view filename,
-                                  Report *report)
+corruptError(std::string_view filename, Report *report)
 {
   report->error(1900, "{} is not a valid binary liberty file.", filename);
 }
 
-void
-LibertyBinaryReader::versionError(std::string_view filename,
-                                  Report *report,
-                                  uint32_t version)
+struct ClassicValSeqDeleter
 {
-  report->error(1902,
-                "{} is binary liberty version {}; this build reads version {}. "
-                "Regenerate it with write_liberty_binary.",
-                filename, version, liberty_binary_version);
+  void operator()(LibertyAttrValueSeq *seq) const noexcept
+  {
+    if (seq) {
+      deleteContents(*seq);
+      delete seq;
+    }
+  }
+};
+
+struct SkipBlibSink
+{
+  using GroupId = int;
+  using Val = int;
+  using ValList = int;
+  static constexpr GroupId kNoGroup = 0;
+
+  static constexpr bool shouldSkip(GroupId, uint32_t) noexcept { return false; }
+  static Val valString(uint32_t) noexcept { return 0; }
+  static Val valFloat(float) noexcept { return 0; }
+  static Val valFloatSeq(const char *, uint32_t) noexcept { return 0; }
+  static ValList beginVals(uint32_t) noexcept { return 0; }
+  static void pushVal(ValList &, Val) noexcept {}
+  static GroupId beginGroup(GroupId, uint32_t, ValList, int) noexcept { return 0; }
+  static void endGroup(GroupId, GroupId) noexcept {}
+  static void onSimpleAttr(GroupId, uint32_t, Val, int) noexcept {}
+  static void onComplexAttr(GroupId, uint32_t, ValList, int) noexcept {}
+  static void onVariable(uint32_t, float, int) noexcept {}
+};
+
+struct ClassicBlibSink
+{
+  using GroupId = int;
+  using Val = LibertyAttrValue *;
+  using ValList = std::unique_ptr<LibertyAttrValueSeq, ClassicValSeqDeleter>;
+  static constexpr GroupId kNoGroup = 0;
+
+  LibertyParser &parser;
+  const std::vector<std::string_view> &strings;
+
+  static constexpr bool shouldSkip(GroupId, uint32_t) noexcept { return false; }
+  Val valString(uint32_t idx)
+  {
+    return parser.makeAttrValueString(std::string(strings[idx]));
+  }
+  Val valFloat(float f) { return parser.makeAttrValueFloat(f); }
+  Val valFloatSeq(const char *p, uint32_t count)
+  {
+    std::vector<float> seq(count);
+    std::memcpy(seq.data(), p, static_cast<size_t>(count) * sizeof(float));
+    return parser.makeAttrValueFloatSeq(std::move(seq));
+  }
+  ValList beginVals(uint32_t count)
+  {
+    if (count == 0)
+      return nullptr;
+    ValList list(new LibertyAttrValueSeq);
+    list->reserve(count);
+    return list;
+  }
+  void pushVal(ValList &list, Val v) { list->push_back(v); }
+  GroupId beginGroup(GroupId, uint32_t type_id, ValList params, int line)
+  {
+    parser.groupBegin(std::string(strings[type_id]), params.release(), line);
+    return kNoGroup;
+  }
+  void endGroup(GroupId, GroupId) { parser.groupEnd(); }
+  void onSimpleAttr(GroupId, uint32_t nid, Val val, int line)
+  {
+    parser.makeSimpleAttr(std::string(strings[nid]), val, line);
+  }
+  void onComplexAttr(GroupId, uint32_t nid, ValList vals, int line)
+  {
+    parser.makeComplexAttr(std::string(strings[nid]), vals.release(), line);
+  }
+  void onVariable(uint32_t nid, float val, int line)
+  {
+    parser.makeVariable(std::string(strings[nid]), val, line);
+  }
+};
+
+struct BlibDecoder
+{
+  BinaryCursor cursor;
+  std::string_view filename;
+  Report *report;
+  std::vector<std::string_view> strings;
+  int group_depth{0};
+  int last_line{0};
+
+  BlibDecoder(const char *data, size_t size,
+              std::string_view fn, Report *rep) :
+    cursor(data, data ? size : 0),
+    filename(fn),
+    report(rep)
+  {
+    if (!data || size < min_header_size)
+      corrupt();
+    LibertyBinaryHeader header;
+    const uint64_t str_off =
+      LibertyBinaryReader::readHeader(cursor, header, filename, report);
+    if (str_off < cursor.offset() || !cursor.inBounds(str_off))
+      corrupt();
+    const size_t body_off = cursor.offset();
+    cursor.seek(str_off);
+    readStringTable();
+    if (cursor.remaining() != 0)
+      corrupt();
+    cursor = BinaryCursor(data + body_off, str_off - body_off);
+  }
+
+  void corrupt() const { corruptError(filename, report); }
+  void require(size_t bytes) const { if (cursor.remaining() < bytes) corrupt(); }
+
+  uint32_t readUInt32() { require(4); return cursor.readU32(); }
+
+  uint32_t readValueCount()
+  {
+    const uint32_t count = readUInt32();
+    if (count > cursor.remaining() / min_value_size)
+      corrupt();
+    return count;
+  }
+
+  uint32_t readVarintSlow(uint8_t first_byte)
+  {
+    uint32_t val = static_cast<uint32_t>(first_byte & 0x7f);
+    for (int shift = 7; shift < 32; shift += 7) {
+      require(1);
+      const uint8_t byte = cursor.readU8();
+      val |= static_cast<uint32_t>(byte & 0x7f) << shift;
+      if ((byte & 0x80) == 0)
+        return val;
+    }
+    corrupt();
+    return 0;
+  }
+
+  int readLine()
+  {
+    require(1);
+    const uint8_t byte = cursor.readU8();
+    const uint32_t val = (byte < 0x80) ? byte : readVarintSlow(byte);
+    last_line = static_cast<int>(
+      static_cast<uint32_t>(last_line) + static_cast<uint32_t>(zigzagDecode(val)));
+    return last_line;
+  }
+
+  uint32_t readStringIdx()
+  {
+    require(4);
+    const uint32_t index = cursor.readU32();
+    if (index >= strings.size())
+      corrupt();
+    return index;
+  }
+
+  uint32_t readStringId()
+  {
+    require(5);
+    if (static_cast<LibertyBinaryValueType>(cursor.readU8())
+        != LibertyBinaryValueType::value_string)
+      corrupt();
+    return readStringIdx();
+  }
+
+  float readFloat()
+  {
+    require(5);
+    if (static_cast<LibertyBinaryValueType>(cursor.readU8())
+        != LibertyBinaryValueType::value_float)
+      corrupt();
+    return cursor.readFloat();
+  }
+
+  void readStringTable()
+  {
+    const uint32_t size = readUInt32();
+    if (size > cursor.remaining() / min_string_entry_size)
+      corrupt();
+    strings.assign(size, {});
+    for (uint32_t i = 0; i < size; ++i) {
+      const uint32_t len = readUInt32();
+      require(len);
+      const std::string_view str(cursor.current(), len);
+      cursor.skip(len);
+      std::string_view &slot = strings[readStringIdx()];
+      if (slot.data() != nullptr)
+        corrupt();
+      slot = str;
+    }
+  }
+
+  template <typename Sink>
+  typename Sink::Val decodeVal(Sink &sink)
+  {
+    require(min_value_size);
+    const auto vt = static_cast<LibertyBinaryValueType>(cursor.readU8());
+    if (vt == LibertyBinaryValueType::value_string)
+      return sink.valString(readStringIdx());
+    if (vt == LibertyBinaryValueType::value_float)
+      return sink.valFloat(cursor.readFloat());
+    if (vt == LibertyBinaryValueType::value_float_seq) {
+      const uint32_t count = cursor.readU32();
+      if (count == 0 || count > cursor.remaining() / sizeof(float))
+        corrupt();
+      const char *ptr = cursor.current();
+      cursor.skip(static_cast<size_t>(count) * sizeof(float));
+      return sink.valFloatSeq(ptr, count);
+    }
+    corrupt();
+    return {};
+  }
+
+  template <typename Sink>
+  typename Sink::ValList decodeVals(Sink &sink, uint32_t count)
+  {
+    auto vals = sink.beginVals(count);
+    for (uint32_t i = 0; i < count; ++i)
+      sink.pushVal(vals, decodeVal(sink));
+    return vals;
+  }
+
+  template <typename Sink>
+  void decodeBody(Sink &sink, typename Sink::GroupId gid)
+  {
+    for (;;) {
+      require(1);
+      const auto tag = static_cast<LibertyBinaryTag>(cursor.readU8());
+      if (tag == LibertyBinaryTag::group_end)
+        return;
+      if (tag == LibertyBinaryTag::group_begin) {
+        decodeGroup(sink, gid);
+        continue;
+      }
+      // Non-group tags share (line, name); unknown tags still call corrupt().
+      const int line = readLine();
+      const uint32_t nid = readStringId();
+      if (tag == LibertyBinaryTag::attr_simple) {
+        if (readUInt32() != 1)
+          corrupt();
+        sink.onSimpleAttr(gid, nid, decodeVal(sink), line);
+      }
+      else if (tag == LibertyBinaryTag::attr_complex)
+        sink.onComplexAttr(gid, nid, decodeVals(sink, readValueCount()), line);
+      else if (tag == LibertyBinaryTag::variable)
+        sink.onVariable(nid, readFloat(), line);
+      else
+        corrupt();
+    }
+  }
+
+  template <typename Sink>
+  void decodeGroup(Sink &sink, typename Sink::GroupId parent_id)
+  {
+    if (++group_depth > max_group_depth)
+      corrupt();
+    const int line = readLine();
+    const uint32_t type_id = readStringId();
+    const uint32_t pcount = readValueCount();
+    if (sink.shouldSkip(parent_id, type_id)) {
+      SkipBlibSink skip;
+      (void)decodeVals(skip, pcount);
+      decodeBody(skip, SkipBlibSink::kNoGroup);
+    }
+    else {
+      auto params = decodeVals(sink, pcount);
+      auto gid = sink.beginGroup(parent_id, type_id, std::move(params), line);
+      decodeBody(sink, gid);
+      sink.endGroup(gid, parent_id);
+    }
+    --group_depth;
+  }
+
+  template <typename Sink>
+  void decodeRoot(Sink &sink)
+  {
+    require(1);
+    if (static_cast<LibertyBinaryTag>(cursor.readU8())
+        != LibertyBinaryTag::group_begin)
+      corrupt();
+    decodeGroup(sink, Sink::kNoGroup);
+    require(1);
+    if (static_cast<LibertyBinaryTag>(cursor.readU8())
+          != LibertyBinaryTag::eof
+        || cursor.remaining() != 0)
+      corrupt();
+  }
+};
+
+} // namespace
+
+LibertyBinaryReader::LibertyBinaryReader(LibertyGroupVisitor *visitor,
+                                         std::string_view filename,
+                                         Report *report) :
+  visitor_(visitor),
+  filename_(filename),
+  report_(report)
+{
 }
 
 void
-LibertyBinaryReader::require(size_t bytes)
+LibertyBinaryReader::read(const char *data,
+                          size_t size)
 {
-  if (cursor_.remaining() < bytes)
-    corruptError();
-}
-
-void
-LibertyBinaryReader::read(std::istream *stream)
-{
-  // Read sequentially so compressed files and pipes need no seeking.
-  std::vector<char> buffer;
-  char chunk[64 * 1024];
-  while (stream->read(chunk, sizeof(chunk)) || stream->gcount() > 0)
-    buffer.insert(buffer.end(), chunk, chunk + stream->gcount());
-  if (stream->bad() || !stream->eof() || buffer.size() < min_header_size)
-    corruptError();
-
-  cursor_ = BinaryCursor(buffer.data(), buffer.size());
-
-  LibertyBinaryHeader header;
-  uint64_t string_table_offset =
-    readHeader(cursor_, header, parser_.filename(), parser_.report());
-
-  // Reject offsets outside the file or inside the header rather than reading
-  // out of bounds.
-  if (string_table_offset < cursor_.offset()
-      || !cursor_.inBounds(string_table_offset))
-    corruptError();
-
-  size_t body_offset = cursor_.offset();
-  cursor_.seek(string_table_offset);
-  readStringTable();
-  // The string table ends the file.
-  if (cursor_.remaining() != 0)
-    corruptError();
-  // Records cannot consume string-table bytes, even if a terminator is missing.
-  cursor_ = BinaryCursor(buffer.data() + body_offset,
-                         string_table_offset - body_offset);
-
-  // The text grammar, and therefore the writer, emits exactly one root group.
-  require(1);
-  if (static_cast<LibertyBinaryTag>(cursor_.readU8())
-      != LibertyBinaryTag::group_begin)
-    corruptError();
-  readGroup();
-  require(1);
-  if (static_cast<LibertyBinaryTag>(cursor_.readU8())
-        != LibertyBinaryTag::eof
-      || cursor_.remaining() != 0)
-    corruptError();
+  LibertyParser parser(filename_, visitor_, report_);
+  BlibDecoder dec(data, size, filename_, report_);
+  ClassicBlibSink sink{parser, dec.strings};
+  dec.decodeRoot(sink);
 }
 
 uint64_t
@@ -192,26 +350,24 @@ LibertyBinaryReader::readHeader(BinaryCursor &cursor,
                                 std::string_view filename,
                                 Report *report)
 {
-  if (cursor.remaining() < min_header_size)
+  if (cursor.remaining() < min_header_size
+      || std::string_view(cursor.current(), liberty_binary_magic_size)
+           != liberty_binary_magic)
     corruptError(filename, report);
-
-  char magic[liberty_binary_magic_size];
-  cursor.readBytes(magic, liberty_binary_magic_size);
-  std::string_view magic_view(magic, liberty_binary_magic_size);
-  if (magic_view != liberty_binary_magic)
-    corruptError(filename, report);
+  cursor.skip(liberty_binary_magic_size);
 
   header.version = cursor.readU32();
   if (header.version != liberty_binary_version)
-    versionError(filename, report, header.version);
+    report->error(1902, "{} is binary liberty version {}; "
+                        "this build reads version {}. "
+                        "Regenerate it with write_liberty_binary.",
+                  filename, header.version, liberty_binary_version);
 
-  uint32_t path_length = cursor.readU32();
-  // Subtract rather than add so a huge path_length cannot wrap the sum.
-  if (cursor.remaining() < header_tail_size
-      || cursor.remaining() - header_tail_size < path_length)
+  const uint32_t path_length = cursor.readU32();
+  if (cursor.remaining() < static_cast<uint64_t>(path_length) + header_tail_size)
     corruptError(filename, report);
   header.source_filename.assign(cursor.current(), path_length);
-  cursor.setPtr(cursor.current() + path_length);
+  cursor.skip(path_length);
   header.source_hash = cursor.readU64();
   return cursor.readU64();
 }
@@ -229,230 +385,6 @@ readLibertyBinaryHeader(const char *filename,
   LibertyBinaryHeader header;
   LibertyBinaryReader::readHeader(cursor, header, filename, report);
   return header;
-}
-
-void
-LibertyBinaryReader::readStatements()
-{
-  while (true) {
-    require(1);
-    LibertyBinaryTag tag = static_cast<LibertyBinaryTag>(cursor_.readU8());
-    if (tag == LibertyBinaryTag::group_end)
-      return;
-    if (tag == LibertyBinaryTag::group_begin)
-      readGroup();
-    else if (tag == LibertyBinaryTag::attr_simple)
-      readSimpleAttr();
-    else if (tag == LibertyBinaryTag::attr_complex)
-      readComplexAttr();
-    else if (tag == LibertyBinaryTag::variable)
-      readVariable();
-    else
-      corruptError();
-  }
-}
-
-void
-LibertyBinaryReader::readGroup()
-{
-  if (++group_depth_ > max_group_depth)
-    corruptError();
-
-  int line = readLine();
-  std::string type = readString();
-  // groupBegin takes ownership of the params (nullptr when there are none).
-  LibertyAttrValueSeq *params = readValues();
-  parser_.groupBegin(std::move(type), params, line);
-
-  readStatements();
-
-  parser_.groupEnd();
-  group_depth_--;
-}
-
-void
-LibertyBinaryReader::readSimpleAttr()
-{
-  int line = readLine();
-  std::string name = readString();
-  // Simple attributes have exactly one value.
-  if (readUInt32() != 1)
-    corruptError();
-  LibertyAttrValue *val = readValue();
-  // makeSimpleAttr takes ownership of the value and dispatches to the visitor.
-  parser_.makeSimpleAttr(std::move(name), val, line);
-}
-
-void
-LibertyBinaryReader::readComplexAttr()
-{
-  int line = readLine();
-  std::string name = readString();
-  LibertyAttrValueSeq *values = readValues();
-  if (!values)
-    values = new LibertyAttrValueSeq;
-  // makeComplexAttr takes ownership of the values and dispatches to the visitor.
-  parser_.makeComplexAttr(std::move(name), values, line);
-}
-
-void
-LibertyBinaryReader::readVariable()
-{
-  int line = readLine();
-  std::string name = readString();
-  float val = readFloat();
-  parser_.makeVariable(std::move(name), val, line);
-}
-
-int
-LibertyBinaryReader::readLine()
-{
-  last_line_ += zigzagDecode(readVarint());
-  return last_line_;
-}
-
-uint32_t
-LibertyBinaryReader::readVarint()
-{
-  uint32_t val = 0;
-  for (int shift = 0; shift < 32; shift += 7) {
-    require(1);
-    uint8_t byte = cursor_.readU8();
-    val |= static_cast<uint32_t>(byte & 0x7f) << shift;
-    if ((byte & 0x80) == 0)
-      return val;
-  }
-  corruptError();
-  return 0;  // Unreachable; corruptError throws.
-}
-
-LibertyAttrValueSeq *
-LibertyBinaryReader::readValues()
-{
-  uint32_t count = readUInt32();
-  if (count == 0)
-    return nullptr;
-  if (count > cursor_.remaining() / min_value_size)
-    corruptError();
-
-  LibertyAttrValueSeq *values = new LibertyAttrValueSeq;
-  values->reserve(count);
-  try {
-    for (uint32_t i = 0; i < count; i++)
-      values->push_back(readValue());
-  }
-  catch (...) {
-    // A corrupt value errors before the caller takes ownership of the list.
-    deleteContents(values);
-    delete values;
-    throw;
-  }
-  return values;
-}
-
-std::string
-LibertyBinaryReader::readString()
-{
-  require(1);
-  if (static_cast<LibertyBinaryValueType>(cursor_.readU8())
-      != LibertyBinaryValueType::value_string)
-    corruptError();
-  return readStringIndex();
-}
-
-std::string
-LibertyBinaryReader::readStringIndex()
-{
-  require(4);
-  uint32_t index = cursor_.readU32();
-  if (index >= string_table_.size())
-    corruptError();
-  return string_table_[index];
-}
-
-void
-LibertyBinaryReader::readStringTable()
-{
-  require(4);
-  uint32_t size = cursor_.readU32();
-  // Validate the count before allocating; each entry needs at least 8 bytes.
-  if (size > cursor_.remaining() / min_string_entry_size)
-    corruptError();
-  string_table_.resize(size);
-  std::vector<bool> filled(size, false);
-  for (uint32_t i = 0; i < size; i++) {
-    require(4);
-    uint32_t len = cursor_.readU32();
-    // len for the string bytes plus the 4-byte index that follows, compared
-    // without adding so a huge len cannot wrap the sum.
-    if (cursor_.remaining() < 4 || cursor_.remaining() - 4 < len)
-      corruptError();
-    const char *bytes = cursor_.current();
-    cursor_.setPtr(bytes + len);
-    // The writer stores each string's dense index; place the string there
-    // because the writer iterates an unordered_map in arbitrary order.
-    uint32_t index = cursor_.readU32();
-    // Each index appears exactly once. With size entries and no repeats every
-    // slot is filled, so a damaged index cannot silently rename strings.
-    if (index >= string_table_.size() || filled[index])
-      corruptError();
-    filled[index] = true;
-    string_table_[index].assign(bytes, len);
-  }
-}
-
-float
-LibertyBinaryReader::readFloat()
-{
-  require(1);
-  if (static_cast<LibertyBinaryValueType>(cursor_.readU8())
-      != LibertyBinaryValueType::value_float)
-    corruptError();
-  return readFloatValue();
-}
-
-float
-LibertyBinaryReader::readFloatValue()
-{
-  require(4);
-  return cursor_.readFloat();
-}
-
-uint32_t
-LibertyBinaryReader::readUInt32()
-{
-  require(4);
-  return cursor_.readU32();
-}
-
-LibertyAttrValue *
-LibertyBinaryReader::readValue()
-{
-  require(1);
-  LibertyBinaryValueType val_type =
-    static_cast<LibertyBinaryValueType>(cursor_.readU8());
-
-  if (val_type == LibertyBinaryValueType::value_string)
-    return parser_.makeAttrValueString(readStringIndex());
-  else if (val_type == LibertyBinaryValueType::value_float)
-    return parser_.makeAttrValueFloat(readFloatValue());
-  else if (val_type == LibertyBinaryValueType::value_float_seq) {
-    uint32_t count = readUInt32();
-    // An empty sequence would read back as a float. Divide rather than
-    // multiply so a huge count cannot wrap the size.
-    if (count == 0
-        || count > cursor_.remaining() / sizeof(float))
-      corruptError();
-    size_t bytes = static_cast<size_t>(count) * sizeof(float);
-    // The floats follow 1-byte tags, so they are neither aligned nor float
-    // objects; copy the bytes out instead of reading through a float pointer.
-    std::vector<float> seq(count);
-    std::memcpy(seq.data(), cursor_.current(), bytes);
-    cursor_.setPtr(cursor_.current() + bytes);
-    return parser_.makeAttrValueFloatSeq(std::move(seq));
-  }
-  corruptError();
-  return nullptr; // Unreachable; corruptError throws.
 }
 
 } // namespace sta

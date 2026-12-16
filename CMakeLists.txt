@@ -309,13 +309,6 @@ bison_target(VerilogParse ${STA_HOME}/verilog/VerilogParse.yy
   ${CMAKE_CURRENT_BINARY_DIR}/VerilogParse.cc)
 add_flex_bison_dependency(VerilogLex VerilogParse)
 
-# Liberty scan/parse.
-flex_target(LibertyLex ${STA_HOME}/liberty/LibertyLex.ll
-  ${CMAKE_CURRENT_BINARY_DIR}/LibertyLex.cc)
-bison_target(LibertyParse ${STA_HOME}/liberty/LibertyParse.yy
-  ${CMAKE_CURRENT_BINARY_DIR}/LibertyParse.cc)
-add_flex_bison_dependency(LibertyLex LibertyParse)
-
 # Sdf scan/parse.
 flex_target(SdfLex ${STA_HOME}/sdf/SdfLex.ll
   ${CMAKE_CURRENT_BINARY_DIR}/SdfLex.cc)
@@ -342,7 +335,6 @@ add_flex_bison_dependency(SaifLex SaifParse)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   set_source_files_properties(
     ${FLEX_VerilogLex_OUTPUTS}
-    ${FLEX_LibertyLex_OUTPUTS}
     ${FLEX_SdfLex_OUTPUTS}
     ${FLEX_SpefLex_OUTPUTS}
     ${FLEX_SaifLex_OUTPUTS}
@@ -555,9 +547,6 @@ target_sources(OpenSTA
   ${STA_SOURCE}
 
   ${STA_TCL_INIT}
-
-  ${FLEX_LibertyLex_OUTPUTS}
-  ${BISON_LibertyParse_OUTPUTS}
 
   ${FLEX_SpefLex_OUTPUTS}
   ${BISON_SpefParse_OUTPUTS}
