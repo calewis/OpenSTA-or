@@ -748,10 +748,11 @@ LibertyLibrary::makeSceneMap(LibertyCell *link_cell,
     link_cell->setSceneCell(scene_cell, lib_ap_index);
   }
 
+  const bool self_map = (link_cell == scene_cell);
   LibertyCellPortBitIterator port_iter1(link_cell);
   while (port_iter1.hasNext()) {
     LibertyPort *port1 = port_iter1.next();
-    LibertyPort *port2 = scene_cell->findLibertyPort(port1->name());
+    LibertyPort *port2 = self_map ? port1 : scene_cell->findLibertyPort(port1->name());
     if (port2) {
       for (const MinMax *mm : min_max->range()) {
         size_t lib_ap_index = scene->libertyIndex(mm);
@@ -768,7 +769,7 @@ LibertyLibrary::makeSceneMap(LibertyCell *link_cell,
   }
 
   for (TimingArcSet *arc_set1 : link_cell->timing_arc_sets_) {
-    TimingArcSet *arc_set2 = scene_cell->findTimingArcSet(arc_set1);
+    TimingArcSet *arc_set2 = self_map ? arc_set1 : scene_cell->findTimingArcSet(arc_set1);
     if (arc_set2) {
       const TimingArcSeq &arcs1 = arc_set1->arcs();
       const TimingArcSeq &arcs2 = arc_set2->arcs();
@@ -778,7 +779,7 @@ LibertyLibrary::makeSceneMap(LibertyCell *link_cell,
            arc_itr1++, arc_itr2++) {
         TimingArc *arc1 = *arc_itr1;
         TimingArc *arc2 = *arc_itr2;
-        if (TimingArc::equiv(arc1, arc2)) {
+        if (self_map ? !arc1->scene_arcs_.empty() : TimingArc::equiv(arc1, arc2)) {
           for (const MinMax *mm : min_max->range()) {
             size_t lib_ap_index = scene->libertyIndex(mm);
             arc1->setSceneArc(arc2, lib_ap_index);
@@ -1243,17 +1244,49 @@ LibertyCell::makeInternalPower(LibertyPort *port,
                                const InternalPowerModels &models)
 {
   internal_powers_.emplace_back(port, related_port, related_pg_pin, when, models);
-  port_internal_powers_[port].push_back(internal_powers_.size() - 1);
 }
 
-InternalPowerPtrSeq
+static int
+cellPortPinIndex(const LibertyCell *cell,
+                 const LibertyPort *port,
+                 size_t slot_count)
+{
+  const int idx = (port && port->libertyCell() == cell) ? port->pinIndex() : -1;
+  return (idx >= 0 && static_cast<size_t>(idx) < slot_count) ? idx : -1;
+}
+
+void
+LibertyCell::makePortInternalPowerMap()
+{
+  port_internal_powers_.assign(internal_powers_.empty() ? 0 : port_bit_count_, {});
+  bus_port_internal_powers_.reset();
+  for (const InternalPower &pwr : internal_powers_) {
+    if (const LibertyPort *port = pwr.port()) {
+      const int idx = cellPortPinIndex(this, port, port_internal_powers_.size());
+      if (idx >= 0)
+        port_internal_powers_[idx].push_back(&pwr);
+      else {
+        if (!bus_port_internal_powers_)
+          bus_port_internal_powers_ =
+            std::make_unique<std::map<const LibertyPort*, InternalPowerPtrSeq>>();
+        (*bus_port_internal_powers_)[port].push_back(&pwr);
+      }
+    }
+  }
+}
+
+const InternalPowerPtrSeq &
 LibertyCell::internalPowers(const LibertyPort *port) const
 {
-  InternalPowerPtrSeq result;
-  const InternalPowerIndexSeq &pwrs = findKeyValue(port_internal_powers_,port);
-  for (size_t idx : pwrs)
-    result.push_back(&internal_powers_[idx]);
-  return result;
+  const int idx = cellPortPinIndex(this, port, port_internal_powers_.size());
+  if (idx >= 0)
+    return port_internal_powers_[idx];
+  else if (port && bus_port_internal_powers_)
+    return findKeyValue(*bus_port_internal_powers_, port);
+  else {
+    static const InternalPowerPtrSeq empty;
+    return empty;
+  }
 }
 
 void
@@ -1285,6 +1318,7 @@ LibertyCell::finish(bool infer_latches,
                     Report *report,
                     Debug *debug)
 {
+  makePortInternalPowerMap();
   translatePresetClrCheckRoles();
   makeTimingArcPortMaps();
   findDefaultCondArcs();

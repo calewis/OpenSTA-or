@@ -132,8 +132,6 @@ using LibertyPortPairTimingArcMap = std::map<LibertyPortPair, TimingArcSetSeq,
                                              LibertyPortPairLess>;
 using InternalPowerSeq = std::vector<InternalPower>;
 using InternalPowerPtrSeq = std::vector<const InternalPower*>;
-using InternalPowerIndexSeq = std::vector<size_t>;
-using PortInternalPowerMap = std::map<const LibertyPort *, InternalPowerIndexSeq>;
 using LeakagePowerSeq = std::vector<LeakagePower>;
 using ScaledCellMap = std::map<const OperatingConditions*, LibertyCell*>;
 using ScaledPortMap = std::map<const OperatingConditions*, LibertyPort*>;
@@ -530,7 +528,7 @@ public:
   bool hasTimingArcs(LibertyPort *port) const;
 
   const InternalPowerSeq &internalPowers() const { return internal_powers_; }
-  InternalPowerPtrSeq internalPowers(const LibertyPort *port) const;
+  const InternalPowerPtrSeq &internalPowers(const LibertyPort *port) const;
   const LeakagePowerSeq &leakagePowers() const { return leakage_powers_; }
   void leakagePower(// Return values.
                     float &leakage,
@@ -668,6 +666,7 @@ protected:
   void inferLatchRoles(Report *report,
                        Debug *debug);
   void makeTimingArcPortMaps();
+  void makePortInternalPowerMap();
   bool hasBufferFunc(const LibertyPort *input,
                      const LibertyPort *output) const;
   bool hasInverterFunc(const LibertyPort *input,
@@ -694,7 +693,11 @@ protected:
   LibertyPortPairTimingArcMap port_timing_arc_set_map_;
   bool has_infered_reg_timing_arcs_{false};
   InternalPowerSeq internal_powers_;
-  PortInternalPowerMap port_internal_powers_;
+  // Indexed by LibertyPort::pinIndex() (sized by port_bit_count_), built in finish().
+  std::vector<InternalPowerPtrSeq> port_internal_powers_;
+  // Rare fallback for bus/bundle ports (pinIndex() < 0) with internal_power.
+  std::unique_ptr<std::map<const LibertyPort*, InternalPowerPtrSeq>>
+    bus_port_internal_powers_;
   LeakagePowerSeq leakage_powers_;
   SequentialSeq sequentials_;
   PortToSequentialMap port_to_seq_map_;

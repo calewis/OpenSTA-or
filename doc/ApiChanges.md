@@ -27,6 +27,9 @@ search.
 `Table1Seq` has been removed, and `OutputWaveforms::currentWaveformRaw` and
 `voltageWaveformRaw` now return `Table` by value.
 
+`LibertyCell::internalPowers(const LibertyPort *port)` now returns
+`const InternalPowerPtrSeq &` instead of constructing a vector by value.
+
 ## 2026/12/04
 
 `Sim::evalExpr` accepts an optional `Bdd *bdd_mgr = nullptr` parameter for

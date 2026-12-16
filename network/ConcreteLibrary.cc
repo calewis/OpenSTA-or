@@ -38,6 +38,7 @@
 namespace sta {
 
 static constexpr char escape_ = '\\';
+static constexpr size_t port_map_threshold_ = 16;
 
 ConcreteLibrary::ConcreteLibrary(std::string_view name,
                                  std::string_view filename,
@@ -252,9 +253,20 @@ ConcreteCell::makePort(std::string_view bit_name,
   return port;
 }
 
+static void
+populatePortMap(ConcretePortMap &port_map,
+                const ConcretePortSeq &ports)
+{
+  if (port_map.empty()) {
+    for (ConcretePort *p : ports)
+      port_map[p->name()] = p;
+  }
+}
+
 void
 ConcreteCell::addPortBit(ConcretePort *port)
 {
+  populatePortMap(port_map_, ports_);
   port_map_[port->name()] = port;
   port->setPinIndex(port_bit_count_++);
 }
@@ -262,10 +274,13 @@ ConcreteCell::addPortBit(ConcretePort *port)
 void
 ConcreteCell::addPort(ConcretePort *port)
 {
-  port_map_[port->name()] = port;
   ports_.push_back(port);
   if (!port->hasMembers())
     port->setPinIndex(port_bit_count_++);
+  if (!port_map_.empty())
+    port_map_[port->name()] = port;
+  else if (port->hasMembers() || ports_.size() > port_map_threshold_)
+    populatePortMap(port_map_, ports_);
 }
 
 void
@@ -277,7 +292,16 @@ ConcreteCell::setIsLeaf(bool is_leaf)
 ConcretePort *
 ConcreteCell::findPort(std::string_view name) const
 {
-  return findStringKey(port_map_, name);
+  if (!port_map_.empty())
+    return findStringKey(port_map_, name);
+  else {
+    // Reverse scan preserves last-wins semantics of port_map_[name] = port.
+    for (auto it = ports_.rbegin(); it != ports_.rend(); ++it) {
+      if ((*it)->name() == name)
+        return *it;
+    }
+    return nullptr;
+  }
 }
 
 size_t
@@ -373,6 +397,9 @@ ConcreteCell::groupBusPorts(char bus_brkt_left,
     else
       ports_.push_back(port);
   }
+
+  if (!bus_map.empty())
+    populatePortMap(port_map_, ports);
 
   // Make the bus ports.
   for (const auto& [bus_name, bus_port] : bus_map) {
