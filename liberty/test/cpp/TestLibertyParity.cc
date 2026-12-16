@@ -51,6 +51,7 @@
 #include "Transition.hh"
 #include "Wireload.hh"
 #include "liberty/LibertyBinaryWriter.hh"
+#include "liberty/LibertyFloatParse.hh"
 #include "liberty/LibertyParser.hh"
 
 namespace sta {
@@ -1433,6 +1434,83 @@ TEST_F(LibertyParityTest, FifoStreamingAndConcatGzip)
   LibertyLibrary *lib = loadLib(writeTempFile(m1_gz + m2_gz, "_reg_concat.lib.gz").path());
   ASSERT_NE(lib, nullptr);
   EXPECT_NE(lib->findLibertyCell("CONCAT_BOUNDARY"), nullptr);
+}
+
+
+TEST(LibertyFloatParseTest, BitExactnessAgainstStrtof)
+{
+  auto bits = [](float f) { return std::bit_cast<uint32_t>(f); };
+  const char *edge_cases[] = {
+    "0", "-0", "0.0", "-0.0", "0.0000000000000000", "1", "-1",
+    "0.5", "0.1", "0.01", "0.001", "0.123456789", "1.23456789e-12",
+    "9.999999e+20", "1e-22", "1e+22", "1e-23", "1e+23", "1e-38", "1e-45",
+    "3.4028234663852886e+38", "1.1754943508222875e-38",
+    "16777215", "16777216", "16777217", "16777218", "33554433",
+    "1.000000059604644775390625", "999999999999999", "9999999999999999",
+    ".5", "-.25", "1.", "1.e3", "0000000000000000000001.25",
+    "0.00000000000000000000125", "1e-400", "1e+400",
+  };
+  for (const char *s : edge_cases) {
+    std::string_view sv(s);
+    const char *p = sv.data();
+    float got = 0.0f;
+    if (parseFloatClinger<false>(p, p + sv.size(), got)) {
+      EXPECT_EQ(p, sv.data() + sv.size()) << s;
+      EXPECT_EQ(bits(got), bits(std::strtof(s, nullptr))) << s;
+    }
+  }
+  for (const char *bad : {"", ".", "-", "+", "1e", "1e+", "1e-", "nan",
+                          "inf", "1.2x", "+-1.0", "abc"}) {
+    std::string_view sv(bad);
+    const char *p = sv.data();
+    float got = 0.0f;
+    EXPECT_FALSE(parseFloatClinger<false>(p, p + sv.size(), got)) << bad;
+  }
+
+  // Deterministic randomized check across 100,000 decimal floats.
+  uint64_t rng = 0x9e3779b97f4a7c15ULL;
+  auto nextU64 = [&]() noexcept {
+    rng ^= rng >> 12; rng ^= rng << 25; rng ^= rng >> 27;
+    return rng * 0x2545f4914f6cdd1dULL;
+  };
+  size_t fast_hits = 0;
+  char buf[64];
+  for (int i = 0; i < 100000; ++i) {
+    uint64_t r = nextU64(), mant = nextU64();
+    int digits = 1 + static_cast<int>((r >> 1) % 15);
+    int frac = static_cast<int>((r >> 6) % static_cast<uint64_t>(digits + 1));
+    int len = 0;
+    if (r & 1U)
+      buf[len++] = '-';
+    for (int d = 0; d < digits; ++d) {
+      if (d == digits - frac && frac > 0)
+        buf[len++] = '.';
+      buf[len++] = static_cast<char>('0' + (mant % 10));
+      mant /= 10;
+    }
+    if ((r >> 20) & 1U)
+      len += std::snprintf(buf + len, sizeof(buf) - len, "e%d",
+                           static_cast<int>((r >> 12) % 45) - 22);
+    else
+      buf[len] = '\0';
+    const char *p = buf;
+    float got = 0.0f;
+    if (parseFloatClinger<false>(p, buf + len, got)) {
+      ++fast_hits;
+      ASSERT_EQ(bits(got), bits(std::strtof(buf, nullptr))) << buf;
+    }
+  }
+  EXPECT_GT(fast_hits, 90000u);
+
+  // Verify appendFloatList delimiters, fallback, and abort rollback.
+  std::vector<float> out;
+  EXPECT_TRUE(appendFloatList(" 0.1, -0.25 , {1e-3, 16777217} ", out));
+  const char *exp[] = {"0.1", "-0.25", "1e-3", "16777217"};
+  ASSERT_EQ(out.size(), 4u);
+  for (size_t i = 0; i < 4; ++i)
+    EXPECT_EQ(bits(out[i]), bits(std::strtof(exp[i], nullptr))) << exp[i];
+  EXPECT_FALSE(appendFloatList("0.1, bad_tok, 0.2", out));
+  EXPECT_EQ(out.size(), 4u);
 }
 
 

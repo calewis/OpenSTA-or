@@ -13,9 +13,9 @@
 
 #include "Error.hh"
 #include "LibertyBinaryCommon.hh"
+#include "LibertyFloatParse.hh"
 #include "LibertyParser.hh"
 #include "Report.hh"
-#include "StringUtil.hh"
 #include "util/gzstream.hh"
 
 namespace sta {
@@ -28,23 +28,6 @@ writeRaw(std::ostream *stream,
          const T &val)
 {
   stream->write(reinterpret_cast<const char*>(&val), sizeof(val));
-}
-
-// Liberty stores numeric index/value sequences as quoted, comma separated
-// strings. Match the text reader's tokenization and validation, leaving the
-// original string intact when a token is invalid so its diagnostics survive.
-static bool
-parseOptimisticFloatSeq(const std::string &str,
-                        std::vector<float> &floats)
-{
-  floats.clear();
-  for (const std::string &token : parseTokens(str, " ,{}")) {
-    auto [value, valid] = stringFloat(token);
-    if (!valid)
-      return false; // Not a float list.
-    floats.push_back(value);
-  }
-  return !floats.empty();
 }
 
 // Only table-style attributes are converted to native floats. Converting any
@@ -232,9 +215,10 @@ LibertyBinaryWriter::visitAttr(const LibertyComplexAttr *attr)
   bool float_seq_attr = isFloatSeqAttr(attr->name());
   std::vector<float> float_values;
   for (const LibertyAttrValue *val : values) {
+    float_values.clear();
     if (float_seq_attr
         && val->isString()
-        && parseOptimisticFloatSeq(val->stringValue(), float_values)) {
+        && appendFloatList(val->stringValue(), float_values)) {
       if (float_values.size() == 1)
         writeFloat(float_values[0]);
       else

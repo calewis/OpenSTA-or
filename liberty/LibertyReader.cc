@@ -45,6 +45,7 @@
 #include "Liberty.hh"
 #include "LibertyBuilder.hh"
 #include "LibertyClass.hh"
+#include "LibertyFloatParse.hh"
 #include "LibertyParser.hh"
 #include "LibertyReaderPvt.hh"
 #include "LinearModel.hh"
@@ -3432,16 +3433,12 @@ LibertyReader::parseFloatList(const std::string &float_list,
                               float scale,
                               int line)
 {
-  StringSeq tokens = parseTokens(float_list, " ,{}");
   FloatSeq values;
-  values.reserve(tokens.size());
-  for (const std::string &token : tokens) {
-    auto [value, valid] = stringFloat(token);
-    if (!valid)
-      warn(1310, line, "{} is not a float.", token);
-    else
-      values.push_back(value * scale);
-  }
+  appendFloatList(float_list, values, [&](std::string_view token) {
+    warn(1310, line, "{} is not a float.", token);
+    return true;
+  });
+  scaleFloats(values, scale);
   return values;
 }
 

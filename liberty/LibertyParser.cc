@@ -43,6 +43,7 @@
 #include "Format.hh"
 #include "LibertyBinaryCommon.hh"
 #include "LibertyBinaryReader.hh"
+#include "LibertyFloatParse.hh"
 #include "Report.hh"
 #include "StringUtil.hh"
 
@@ -493,6 +494,10 @@ private:
     std::string_view sv(start, len);
     if (sv.size() >= 2 && sv[0] == '+' && sv[1] != '+' && sv[1] != '-')
       sv.remove_prefix(1);
+    const char *p = sv.data();
+    float fast_val = 0.0f;
+    if (parseFloatClinger<false>(p, p + sv.size(), fast_val))
+      return fast_val;
     if (auto [value, ok] = stringFloat(sv); ok)
       return value;
     return std::strtof(std::string(start, len).c_str(), nullptr);
