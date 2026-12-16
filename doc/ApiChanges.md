@@ -30,6 +30,10 @@ search.
 `LibertyCell::internalPowers(const LibertyPort *port)` now returns
 `const InternalPowerPtrSeq &` instead of constructing a vector by value.
 
+`TableModels` now stores its primary `TableModel` inline by value; the pointer
+overloads `TableModels(TableModel *model)` and `TableModels::setModel(TableModel *model)`
+consume and immediately delete `model` (use `model()` to access the stored model).
+
 ## 2026/12/04
 
 `Sim::evalExpr` accepts an optional `Bdd *bdd_mgr = nullptr` parameter for

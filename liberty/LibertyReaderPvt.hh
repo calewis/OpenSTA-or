@@ -287,7 +287,7 @@ protected:
   bool makeRetainTableModels(LibertyCell *cell,
                              const LibertyGroup *timing_group,
                              const RiseFall *rf,
-                             TableModel *slew_model,
+                             const TableModel *slew_model,
                              TimingArcAttrs &timing_attrs);
   void readLvfModels(const LibertyGroup *timing_group,
                      const std::string &sigma_group_name,

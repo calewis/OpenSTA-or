@@ -60,17 +60,131 @@ const Unit *
 tableVariableUnit(TableAxisVariable variable,
                   const Units *units);
 
-class GateTableModel : public GateTimingModel
+// Wrapper class for Table to apply scale factors.
+class TableModel
+{
+public:
+  TableModel();
+  TableModel(TablePtr table,
+             TableTemplate *tbl_template,
+             ScaleFactorType scale_factor_type,
+             const RiseFall *rf);
+  void setScaleFactorType(ScaleFactorType type);
+  int order() const;
+  TableTemplate *tblTemplate() const { return tbl_template_; }
+  const TablePtr &table() const { return table_; }
+  ScaleFactorType scaleFactorType() const;
+  int rfIndex() const { return rf_index_; }
+  const TableAxis *axis1() const;
+  const TableAxis *axis2() const;
+  const TableAxis *axis3() const;
+  void setIsScaled(bool is_scaled);
+  float value(size_t index1,
+              size_t index2,
+              size_t index3) const;
+  // Table interpolated lookup.
+  float findValue(float value1,
+                  float value2,
+                  float value3) const;
+  // Table interpolated lookup with scale factor.
+  float findValue(const LibertyCell *cell,
+                  const Pvt *pvt,
+                  float value1,
+                  float value2,
+                  float value3) const;
+  std::string reportValue(std::string_view result_name,
+                          const LibertyCell *cell,
+                          const Pvt *pvt,
+                          float value1,
+                          std::string_view comment1,
+                          float value2,
+                          float value3,
+                          const Unit *table_unit,
+                          int digits) const;
+  std::string report(const Units *units,
+                     Report *report) const;
+
+protected:
+  friend class TableModels;
+  float scaleFactor(const LibertyCell *cell,
+                    const Pvt *pvt) const;
+  std::string reportPvtScaleFactor(const LibertyCell *cell,
+                                   const Pvt *pvt,
+                                   int digits) const;
+
+  TablePtr table_;
+  TableTemplate *tbl_template_;
+  // ScaleFactorType gcc barfs if this is dcl'd.
+  unsigned scale_factor_type_:scale_factor_bits;
+  unsigned rf_index_:RiseFall::index_bit_count;
+  bool is_scaled_:1;
+  bool present_:1;
+};
+
+// cell/transition/check nldm/ocv/lvf models for one rise/fall edge.
+class TableModels
+{
+public:
+  TableModels() = default;
+  TableModels(TableModel *model);
+  explicit TableModels(TableModel &&model) : model_(std::move(model)) {}
+  TableModels(TableModels &&) noexcept = default;
+  TableModels &operator=(TableModels &&) noexcept = default;
+  ~TableModels() = default;
+  TableModel *model() const
+  {
+    return model_.table_ ? const_cast<TableModel *>(&model_) : nullptr;
+  }
+  void setModel(TableModel *model);
+  void setModel(TableModel &&model) { model_ = std::move(model); }
+  TableModel *sigma(const EarlyLate *el) const
+  {
+    return lvf_ ? lvf_->sigma_[el->index()] : nullptr;
+  }
+  void setSigma(TableModel *table,
+                const EarlyLate *early_late);
+  TableModel *meanShift() const { return lvf_ ? lvf_->mean_shift_.get() : nullptr; }
+  void setMeanShift(TableModel *table);
+  TableModel *skewness() const { return lvf_ ? lvf_->skewness_.get() : nullptr; }
+  void setSkewness(TableModel *table);
+  TableModel *stdDev() const { return lvf_ ? lvf_->std_dev_.get() : nullptr; }
+  void setStdDev(TableModel *table);
+
+protected:
+  friend class GateTableModel;
+  friend class CheckTableModel;
+
+  struct Lvf
+  {
+    ~Lvf();
+    // Note early/late can point to the same model.
+    std::array<TableModel*, EarlyLate::index_count> sigma_{};
+    std::unique_ptr<TableModel> std_dev_;
+    std::unique_ptr<TableModel> mean_shift_;
+    std::unique_ptr<TableModel> skewness_;
+  };
+
+  bool present() const { return model_.present_; }
+  static TableModels take(TableModels *models);
+  Lvf &ensureLvf();
+
+  TableModel model_;
+  std::unique_ptr<Lvf> lvf_;
+};
+
+class GateTableModel final : public GateTimingModel
 {
 public:
   GateTableModel(LibertyCell *cell,
                  TableModels *delay_models,
                  TableModels *slew_models,
-                 ReceiverModelPtr receiver_model,
-                 OutputWaveforms *output_waveforms);
+                 ReceiverModelPtr receiver_model = nullptr,
+                 OutputWaveforms *output_waveforms = nullptr);
   GateTableModel(LibertyCell *cell,
-                 TableModels *delay_models,
-                 TableModels *slew_models);
+                 TableModels &&delay_models,
+                 TableModels &&slew_models,
+                 ReceiverModelPtr receiver_model = nullptr,
+                 OutputWaveforms *output_waveforms = nullptr);
   void gateDelay(const Pvt *pvt,
                  float in_slew,
                  float load_cap,
@@ -95,10 +209,16 @@ public:
   float driveResistance(const Pvt *pvt) const override;
   void setIsScaled(bool is_scaled) override;
 
-  const TableModels *delayModels() const { return delay_models_.get(); }
-  const TableModel *delayModel() const;
-  const TableModels *slewModels() const { return slew_models_.get(); }
-  const TableModel *slewModel() const;
+  const TableModels *delayModels() const
+  {
+    return delay_models_.present() ? &delay_models_ : nullptr;
+  }
+  const TableModel *delayModel() const { return delay_models_.model(); }
+  const TableModels *slewModels() const
+  {
+    return slew_models_.present() ? &slew_models_ : nullptr;
+  }
+  const TableModel *slewModel() const { return slew_models_.model(); }
   const ReceiverModel *receiverModel() const { return receiver_model_.get(); }
   OutputWaveforms *outputWaveforms() const { return output_waveforms_.get(); }
   // Check the axes before making the model.
@@ -136,17 +256,19 @@ protected:
                       float &axis_value3) const;
   static bool checkAxis(const TableAxis *axis);
 
-  std::unique_ptr<TableModels> delay_models_;
-  std::unique_ptr<TableModels> slew_models_;
+  TableModels delay_models_;
+  TableModels slew_models_;
   ReceiverModelPtr receiver_model_;
   std::unique_ptr<OutputWaveforms> output_waveforms_;
 };
 
-class CheckTableModel : public CheckTimingModel
+class CheckTableModel final : public CheckTimingModel
 {
 public:
   CheckTableModel(LibertyCell *cell,
                   TableModels *check_models);
+  CheckTableModel(LibertyCell *cell,
+                  TableModels &&check_models);
   ArcDelay checkDelay(const Pvt *pvt,
                       float from_slew,
                       float to_slew,
@@ -161,8 +283,11 @@ public:
                                const MinMax *min_max,
                                PocvMode pocv_mode,
                                int digits) const override;
-  const TableModels *checkModels() const { return check_models_.get(); }
-  const TableModel *checkModel() const;
+  const TableModels *checkModels() const
+  {
+    return check_models_.present() ? &check_models_ : nullptr;
+  }
+  const TableModel *checkModel() const { return check_models_.model(); }
   void setIsScaled(bool is_scaled) override;
 
   // Check the axes before making the model.
@@ -197,7 +322,7 @@ protected:
                                int digits) const;
   static bool checkAxis(const TableAxis *axis);
 
-  std::unique_ptr<TableModels> check_models_;
+  TableModels check_models_;
 };
 
 class TableAxis
@@ -239,9 +364,9 @@ public:
         TableAxisPtr axis1,
         TableAxisPtr axis2 = nullptr,
         TableAxisPtr axis3 = nullptr);
-  Table(Table &&table) noexcept;
-  Table(const Table &table);
-  Table &operator=(Table &&table) noexcept;
+  Table(Table &&table) noexcept = default;
+  Table(const Table &table) = default;
+  Table &operator=(Table &&table) noexcept = default;
 
   void setIsScaled(bool is_scaled);
   void setScaleFactorType(ScaleFactorType type);
@@ -333,93 +458,6 @@ private:
   TableAxisPtr axis1_;
   TableAxisPtr axis2_;
   TableAxisPtr axis3_;
-};
-
-// Wrapper class for Table to apply scale factors.
-class TableModel
-{
-public:
-  TableModel();
-  TableModel(TablePtr table,
-             TableTemplate *tbl_template,
-             ScaleFactorType scale_factor_type,
-             const RiseFall *rf);
-  void setScaleFactorType(ScaleFactorType type);
-  int order() const;
-  TableTemplate *tblTemplate() const { return tbl_template_; }
-  const TablePtr &table() const { return table_; }
-  ScaleFactorType scaleFactorType() const;
-  int rfIndex() const { return rf_index_; }
-  const TableAxis *axis1() const;
-  const TableAxis *axis2() const;
-  const TableAxis *axis3() const;
-  void setIsScaled(bool is_scaled);
-  float value(size_t index1,
-              size_t index2,
-              size_t index3) const;
-  // Table interpolated lookup.
-  float findValue(float value1,
-                  float value2,
-                  float value3) const;
-  // Table interpolated lookup with scale factor.
-  float findValue(const LibertyCell *cell,
-                  const Pvt *pvt,
-                  float value1,
-                  float value2,
-                  float value3) const;
-  std::string reportValue(std::string_view result_name,
-                          const LibertyCell *cell,
-                          const Pvt *pvt,
-                          float value1,
-                          std::string_view comment1,
-                          float value2,
-                          float value3,
-                          const Unit *table_unit,
-                          int digits) const;
-  std::string report(const Units *units,
-                     Report *report) const;
-
-protected:
-  float scaleFactor(const LibertyCell *cell,
-                    const Pvt *pvt) const;
-  std::string reportPvtScaleFactor(const LibertyCell *cell,
-                                   const Pvt *pvt,
-                                   int digits) const;
-
-  TablePtr table_;
-  TableTemplate *tbl_template_;
-  // ScaleFactorType gcc barfs if this is dcl'd.
-  unsigned scale_factor_type_:scale_factor_bits;
-  unsigned rf_index_:RiseFall::index_bit_count;
-  bool is_scaled_:1;
-};
-
-// cell/transition/check nldm/ocv/lvf models for one rise/fall edge.
-class TableModels
-{
-public:
-  TableModels();
-  TableModels(TableModel *model);
-  ~TableModels();
-  TableModel *model() const { return model_.get(); }
-  void setModel(TableModel *model);
-  TableModel *sigma(const EarlyLate *early_late) const;
-  void setSigma(TableModel *table,
-                const EarlyLate *early_late);
-  TableModel *meanShift() const { return mean_shift_.get(); }
-  void setMeanShift(TableModel *table);
-  TableModel *skewness() const { return skewness_.get(); }
-  void setSkewness(TableModel *table);
-  TableModel *stdDev() const { return std_dev_.get(); }
-  void setStdDev(TableModel *table);
-
-protected:
-  std::unique_ptr<TableModel> model_;
-  // Note early/late can point to the same model.
-  std::array<TableModel*, EarlyLate::index_count> sigma_;
-  std::unique_ptr<TableModel> std_dev_;
-  std::unique_ptr<TableModel> mean_shift_;
-  std::unique_ptr<TableModel> skewness_;
 };
 
 ////////////////////////////////////////////////////////////////

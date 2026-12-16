@@ -69,44 +69,34 @@ GateTableModel::GateTableModel(LibertyCell *cell,
                                TableModels *slew_models,
                                ReceiverModelPtr receiver_model,
                                OutputWaveforms *output_waveforms) :
+  GateTableModel(cell,
+                 TableModels::take(delay_models),
+                 TableModels::take(slew_models),
+                 std::move(receiver_model),
+                 output_waveforms)
+{
+}
+
+GateTableModel::GateTableModel(LibertyCell *cell,
+                               TableModels &&delay_models,
+                               TableModels &&slew_models,
+                               ReceiverModelPtr receiver_model,
+                               OutputWaveforms *output_waveforms) :
   GateTimingModel(cell),
-  delay_models_(delay_models),
-  slew_models_(slew_models),
+  delay_models_(std::move(delay_models)),
+  slew_models_(std::move(slew_models)),
   receiver_model_(std::move(receiver_model)),
   output_waveforms_(output_waveforms)
 {
 }
 
-GateTableModel::GateTableModel(LibertyCell *cell,
-                               TableModels *delay_models,
-                               TableModels *slew_models) :
-  GateTimingModel(cell),
-  delay_models_(delay_models),
-  slew_models_(slew_models),
-  receiver_model_(nullptr),
-  output_waveforms_(nullptr)
-{
-}
-
-const TableModel *
-GateTableModel::delayModel() const
-{
-  return delay_models_ ? delay_models_->model() : nullptr;
-}
-
-const TableModel *
-GateTableModel::slewModel() const
-{
-  return slew_models_ ? slew_models_->model() : nullptr;;
-}
-
 void
 GateTableModel::setIsScaled(bool is_scaled)
 {
-  if (delay_models_ && delay_models_->model())
-    delay_models_->model()->setIsScaled(is_scaled);
-  if (slew_models_ && slew_models_->model())
-    slew_models_->model()->setIsScaled(is_scaled);
+  if (TableModel *m = delay_models_.model())
+    m->setIsScaled(is_scaled);
+  if (TableModel *m = slew_models_.model())
+    m->setIsScaled(is_scaled);
 }
 
 void
@@ -117,17 +107,11 @@ GateTableModel::gateDelay(const Pvt *pvt,
                           float &gate_delay,
                           float &drvr_slew) const
 {
-  if (delay_models_ && delay_models_->model())
-    gate_delay = findValue(pvt, delay_models_->model(), in_slew, load_cap, 0.0);
-  else
-    gate_delay = 0.0;
-  if (slew_models_ && slew_models_->model()) {
-    drvr_slew = findValue(pvt, slew_models_->model(), in_slew, load_cap, 0.0);
-    // Clip negative slews to zero.
-    drvr_slew = std::max(drvr_slew, 0.0F);
-  }
-  else
-    drvr_slew = 0.0;
+  const auto eval = [&](const TableModel *model) -> float {
+    return model ? findValue(pvt, model, in_slew, load_cap, 0.0F) : 0.0F;
+  };
+  gate_delay = eval(delay_models_.model());
+  drvr_slew = std::max(eval(slew_models_.model()), 0.0F);
 }
 
 void
@@ -142,59 +126,28 @@ GateTableModel::gateDelayPocv(const Pvt *pvt,
 {
   switch (pocv_mode) {
   case PocvMode::normal: {
-    // Delay
-    TableModel *std_dev_model = delay_models_->stdDev();
-    if (std_dev_model == nullptr)
-      std_dev_model = delay_models_->sigma(min_max);
-    if (std_dev_model) {
-      float std_dev = findValue(pvt, std_dev_model, in_slew, load_cap, 0.0);
-      gate_delay.setStdDev(std_dev);
-    }
-
-    // Slew
-    std_dev_model = slew_models_->stdDev();
-    if (std_dev_model == nullptr)
-      std_dev_model = slew_models_->sigma(min_max);
-    if (std_dev_model) {
-      float std_dev = findValue(pvt, std_dev_model, in_slew, load_cap, 0.0);
-      drvr_slew.setStdDev(std_dev);
-    }
+    auto apply_normal = [&](const TableModels &models, auto &out) {
+      auto *model = models.stdDev();
+      if (model == nullptr)
+        model = models.sigma(min_max);
+      if (model)
+        out.setStdDev(findValue(pvt, model, in_slew, load_cap, 0.0));
+    };
+    apply_normal(delay_models_, gate_delay);
+    apply_normal(slew_models_, drvr_slew);
     break;
   }
   case PocvMode::skew_normal: {
-    // Delay
-    if (delay_models_->meanShift()) {
-      float mean_shift = findValue(pvt, delay_models_->meanShift(),
-                                   in_slew, load_cap, 0.0);
-      gate_delay.setMeanShift(mean_shift);
-    }
-
-    if (delay_models_->stdDev()) {
-      float std_dev = findValue(pvt, delay_models_->stdDev(), in_slew, load_cap, 0.0);
-      gate_delay.setStdDev(std_dev);
-    }
-
-    if (delay_models_->skewness()) {
-      float skewness = findValue(pvt, delay_models_->skewness(), in_slew, load_cap, 0.0);
-      gate_delay.setSkewness(skewness);
-    }
-
-    // Slew
-    if (slew_models_->meanShift()) {
-      float mean_shift = findValue(pvt, slew_models_->meanShift(),
-                                   in_slew, load_cap, 0.0);
-      drvr_slew.setMeanShift(mean_shift);
-    }
-
-    if (slew_models_->stdDev()) {
-      float std_dev = findValue(pvt, slew_models_->stdDev(), in_slew, load_cap, 0.0);
-      drvr_slew.setStdDev(std_dev);
-    }
-
-    if (slew_models_->skewness()) {
-      float skewness = findValue(pvt, slew_models_->skewness(), in_slew, load_cap, 0.0);
-      drvr_slew.setSkewness(skewness);
-    }
+    auto apply_skew_normal = [&](const TableModels &models, auto &out) {
+      if (auto *model = models.meanShift())
+        out.setMeanShift(findValue(pvt, model, in_slew, load_cap, 0.0));
+      if (auto *model = models.stdDev())
+        out.setStdDev(findValue(pvt, model, in_slew, load_cap, 0.0));
+      if (auto *model = models.skewness())
+        out.setSkewness(findValue(pvt, model, in_slew, load_cap, 0.0));
+    };
+    apply_skew_normal(delay_models_, gate_delay);
+    apply_skew_normal(slew_models_, drvr_slew);
     break;
   }
   default:
@@ -211,38 +164,38 @@ GateTableModel::reportGateDelay(const Pvt *pvt,
                                 int digits) const
 {
   std::string result = reportPvt(cell_, pvt, digits);
-  result += reportTableLookup("Delay", pvt, delay_models_->model(), in_slew,
+  result += reportTableLookup("Delay", pvt, delayModel(), in_slew,
                               load_cap, 0.0, digits);
   if (pocv_mode != PocvMode::scalar) {
-    if (delay_models_->sigma(min_max))
+    if (delay_models_.sigma(min_max))
       result += reportTableLookup("Delay sigma(early)", pvt,
-                                  delay_models_->sigma(min_max),
+                                  delay_models_.sigma(min_max),
                                   in_slew, load_cap, 0.0, digits);
-    if (delay_models_->sigma(EarlyLate::late()))
+    if (delay_models_.sigma(EarlyLate::late()))
       result += reportTableLookup("Delay sigma(late)", pvt,
-                                  delay_models_->sigma(min_max),
+                                  delay_models_.sigma(min_max),
                                   in_slew, load_cap, 0.0, digits);
     result += '\n';
 
-    result += reportTableLookup("Slew", pvt, slew_models_->model(), in_slew,
+    result += reportTableLookup("Slew", pvt, slewModel(), in_slew,
                                 load_cap, 9.0, digits);
 
-    if (slew_models_->sigma(EarlyLate::early()))
+    if (slew_models_.sigma(EarlyLate::early()))
       result += reportTableLookup("Slew sigma(early)", pvt,
-                                  slew_models_->sigma(min_max),
+                                  slew_models_.sigma(min_max),
                                   in_slew, load_cap, 0.0, digits);
-    if (slew_models_->sigma(EarlyLate::late()))
+    if (slew_models_.sigma(EarlyLate::late()))
       result += reportTableLookup("Slew sigma(late)", pvt,
-                                  slew_models_->sigma(min_max),
+                                  slew_models_.sigma(min_max),
                                   in_slew, load_cap, 0.0, digits);
   }
   else {
     result += '\n';
-    result += reportTableLookup("Slew", pvt, slew_models_->model(), in_slew,
+    result += reportTableLookup("Slew", pvt, slewModel(), in_slew,
                                 load_cap, 9.0, digits);
   }
 
-  float drvr_slew = findValue(pvt, slew_models_->model(), in_slew, load_cap, 0.0);
+  float drvr_slew = findValue(pvt, slewModel(), in_slew, load_cap, 0.0);
   if (drvr_slew < 0.0)
     result += "Negative slew clipped to 0.0\n";
   return result;
@@ -341,7 +294,7 @@ GateTableModel::maxCapSlew(float in_slew,
                            float &slew,
                            float &cap) const
 {
-  TableModel *model = slew_models_->model();
+  const TableModel *model = slewModel();
   const TableAxis *axis1 = model->axis1();
   const TableAxis *axis2 = model->axis2();
   const TableAxis *axis3 = model->axis3();
@@ -450,21 +403,22 @@ ReceiverModel::checkAxes(const TableModel *table)
 
 CheckTableModel::CheckTableModel(LibertyCell *cell,
                                  TableModels *check_models) :
-  CheckTimingModel(cell),
-  check_models_(check_models)
+  CheckTableModel(cell, TableModels::take(check_models))
 {
 }
 
-const TableModel *
-CheckTableModel::checkModel() const
+CheckTableModel::CheckTableModel(LibertyCell *cell,
+                                 TableModels &&check_models) :
+  CheckTimingModel(cell),
+  check_models_(std::move(check_models))
 {
-  return check_models_ ? check_models_->model() : nullptr;
 }
 
 void
 CheckTableModel::setIsScaled(bool is_scaled)
 {
-  check_models_->model()->setIsScaled(is_scaled);
+  if (TableModel *m = check_models_.model())
+    m->setIsScaled(is_scaled);
 }
 
 ArcDelay
@@ -476,16 +430,16 @@ CheckTableModel::checkDelay(const Pvt *pvt,
 			    PocvMode pocv_mode) const
 {
   ArcDelay check_delay;
-  if (check_models_) {
-    float margin = findValue(pvt, check_models_->model(), from_slew,
+  if (check_models_.present()) {
+    float margin = findValue(pvt, check_models_.model(), from_slew,
                              to_slew, related_out_cap);
     check_delay.setMean(margin);
 
     switch (pocv_mode) {
     case PocvMode::normal: {
-      TableModel *std_dev_model = check_models_->stdDev();
+      TableModel *std_dev_model = check_models_.stdDev();
       if (std_dev_model == nullptr)
-        std_dev_model = check_models_->sigma(min_max);
+        std_dev_model = check_models_.sigma(min_max);
       if (std_dev_model) {
         float std_dev = findValue(pvt, std_dev_model, from_slew,
                                   to_slew, related_out_cap);
@@ -494,20 +448,20 @@ CheckTableModel::checkDelay(const Pvt *pvt,
       break;
     }
     case PocvMode::skew_normal: {
-      if (check_models_->meanShift()) {
-        float mean_shift = findValue(pvt, check_models_->meanShift(),
+      if (check_models_.meanShift()) {
+        float mean_shift = findValue(pvt, check_models_.meanShift(),
                                      from_slew, to_slew, related_out_cap);
         check_delay.setMeanShift(mean_shift);
       }
         
-      if (check_models_->stdDev()) {
-        float std_dev = findValue(pvt, check_models_->stdDev(),
+      if (check_models_.stdDev()) {
+        float std_dev = findValue(pvt, check_models_.stdDev(),
                                   from_slew, to_slew, related_out_cap);
         check_delay.setStdDev(std_dev);
       }
 
-      if (check_models_->skewness()) {
-        float skewness = findValue(pvt, check_models_->skewness(),
+      if (check_models_.skewness()) {
+        float skewness = findValue(pvt, check_models_.skewness(),
                                    from_slew, to_slew, related_out_cap);
         check_delay.setSkewness(skewness);
       }
@@ -547,15 +501,15 @@ CheckTableModel::reportCheckDelay(const Pvt *pvt,
 				  PocvMode pocv_mode,
                                   int digits) const
 {
-  std::string result = reportTableDelay("Check", pvt, check_models_->model(),
+  std::string result = reportTableDelay("Check", pvt, checkModel(),
                                         from_slew, from_slew_annotation, to_slew,
                                         related_out_cap, digits);
   switch (pocv_mode) {
   case PocvMode::normal:
   case PocvMode::skew_normal: {
-    TableModel *check_table = check_models_->stdDev();
+    const TableModel *check_table = check_models_.stdDev();
     if (check_table == nullptr)
-      check_table = check_models_->sigma(min_max);
+      check_table = check_models_.sigma(min_max);
     if (check_table)
       result += reportTableDelay("Check sigma", pvt, check_table,
                                  from_slew, from_slew_annotation, to_slew,
@@ -681,71 +635,79 @@ CheckTableModel::checkAxis(const TableAxis *axis)
 
 ////////////////////////////////////////////////////////////////
 
-TableModels::TableModels() :
-  model_(nullptr),
-  sigma_{},
-  std_dev_(nullptr),
-  mean_shift_(nullptr),
-  skewness_(nullptr)
-{
-}
-
-TableModels::TableModels(TableModel *model) :
-  model_(model),
-  sigma_{},
-  std_dev_(nullptr),
-  mean_shift_(nullptr),
-  skewness_(nullptr)
-{
-}
-
-TableModels::~TableModels()
+TableModels::Lvf::~Lvf()
 {
   TableModel *sigma_early = sigma_[EarlyLate::earlyIndex()];
-  TableModel *sigma_late  = sigma_[EarlyLate::lateIndex()];
-  if (sigma_early == sigma_late)
-    delete sigma_early;
-  else {
-    delete sigma_early;
+  TableModel *sigma_late = sigma_[EarlyLate::lateIndex()];
+  delete sigma_early;
+  if (sigma_late != sigma_early)
     delete sigma_late;
+}
+
+TableModels::TableModels(TableModel *model)
+{
+  setModel(model);
+}
+
+TableModels
+TableModels::take(TableModels *models)
+{
+  if (!models) {
+    TableModels empty;
+    empty.model_.present_ = false;
+    return empty;
   }
+  TableModels out(std::move(*models));
+  delete models;
+  return out;
+}
+
+TableModels::Lvf &
+TableModels::ensureLvf()
+{
+  if (!lvf_)
+    lvf_ = std::make_unique<Lvf>();
+  return *lvf_;
 }
 
 void
 TableModels::setModel(TableModel *model)
 {
-  model_.reset(model);
-}
-
-TableModel *
-TableModels::sigma(const EarlyLate *early_late) const
-{
-  return sigma_[early_late->index()];
+  if (model) {
+    model_ = std::move(*model);
+    delete model;
+  }
+  else
+    model_ = TableModel();
 }
 
 void
 TableModels::setSigma(TableModel *table,
                       const EarlyLate *early_late)
 {
-  sigma_[early_late->index()] = table;
+  if (table || lvf_)
+    ensureLvf().sigma_[early_late->index()] = table;
 }
 
 void
 TableModels::setMeanShift(TableModel *table)
 {
-  mean_shift_.reset(table);
+  if (table || lvf_)
+    ensureLvf().mean_shift_.reset(table);
 }
 
 void
 TableModels::setSkewness(TableModel *table)
 {
-  skewness_.reset(table);
+  if (table || lvf_)
+    ensureLvf().skewness_.reset(table);
 }
 
 void
 TableModels::setStdDev(TableModel *table)
 {
-  std_dev_.reset(table);
+  if (table || lvf_)
+    ensureLvf().std_dev_.reset(table);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -755,7 +717,8 @@ TableModel::TableModel() :
   tbl_template_(nullptr),
   scale_factor_type_(0),
   rf_index_(0),
-  is_scaled_(false)
+  is_scaled_(false),
+  present_(true)
 {
 }
 
@@ -767,7 +730,8 @@ TableModel::TableModel(TablePtr table,
   tbl_template_(tbl_template),
   scale_factor_type_(static_cast<int>(scale_factor_type)),
   rf_index_(rf->index()),
-  is_scaled_(false)
+  is_scaled_(false),
+  present_(true)
 {
 }
 
@@ -949,13 +913,6 @@ Table::Table(FloatSeq &&values,
   axis3_(std::move(axis3))
 {
 }
-
-Table::Table(Table &&table) noexcept = default;
-
-Table::Table(const Table &table) = default;
-
-Table &
-Table::operator=(Table &&table) noexcept = default;
 
 void
 Table::setScaleFactorType(ScaleFactorType)

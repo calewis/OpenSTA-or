@@ -2169,41 +2169,47 @@ LibertyReader::makeTableModels(LibertyCell *cell,
                                             time_scale_,
                                             ScaleFactorType::transition,
                                             GateTableModel::checkAxes);
+    const TableModel *gate_slew_model = nullptr;
     if (delay_model || slew_model) {
-      TableModels *delay_models = new TableModels(delay_model);
+      const bool missing_slew = (slew_model == nullptr);
+      const bool missing_delay = (delay_model == nullptr);
+      TableModels delay_models(delay_model);
       readLvfModels(timing_group,
                     sta::format("ocv_sigma_cell_{}", rf->to_string()),
                     sta::format("ocv_std_dev_cell_{}", rf->to_string()),
                     sta::format("ocv_mean_shift_cell_{}", rf->to_string()),
                     sta::format("ocv_skewness_cell_{}", rf->to_string()),
-                    rf, delay_models, GateTableModel::checkAxes);
+                    rf, &delay_models, GateTableModel::checkAxes);
 
-      TableModels *slew_models = new TableModels(slew_model);
+      TableModels slew_models(slew_model);
       readLvfModels(timing_group,
                     sta::format("ocv_sigma_{}_transition", rf->to_string()),
                     sta::format("ocv_std_dev_{}_transition", rf->to_string()),
                     sta::format("ocv_mean_shift_{}_transition", rf->to_string()),
                     sta::format("ocv_skewness_{}_transition", rf->to_string()),
-                    rf, slew_models, GateTableModel::checkAxes);
+                    rf, &slew_models, GateTableModel::checkAxes);
 
       ReceiverModelPtr receiver_model = readReceiverCapacitance(timing_group, rf);
       OutputWaveforms *output_waveforms = readOutputWaveforms(timing_group, rf);
 
-      timing_attrs.setModel(rf, new GateTableModel(cell, delay_models,
-                                                   slew_models,
-                                                   std::move(receiver_model),
-                                                   output_waveforms));
+      GateTableModel *gate_model = new GateTableModel(cell,
+                                                      std::move(delay_models),
+                                                      std::move(slew_models),
+                                                      std::move(receiver_model),
+                                                      output_waveforms);
+      timing_attrs.setModel(rf, gate_model);
+      gate_slew_model = gate_model->slewModel();
       TimingType timing_type = timing_attrs.timingType();
       if (isGateTimingType(timing_type)) {
-        if (slew_model == nullptr)
+        if (missing_slew)
           warn(1210, timing_group, "missing {}_transition.", rf->name());
-        if (delay_model == nullptr)
+        if (missing_delay)
           warn(1211, timing_group, "missing cell_{}.", rf->name());
       }
       found_model = true;
     }
 
-    if (makeRetainTableModels(cell, timing_group, rf, slew_model, timing_attrs))
+    if (makeRetainTableModels(cell, timing_group, rf, gate_slew_model, timing_attrs))
       found_model = true;
 
     std::string constraint_attr_name  = sta::format("{}_constraint", rf->to_string());
@@ -2215,14 +2221,14 @@ LibertyReader::makeTableModels(LibertyCell *cell,
                                              time_scale_, scale_factor_type,
                                              CheckTableModel::checkAxes);
     if (check_model) {
-      TableModels *check_models = new TableModels(check_model);
+      TableModels check_models(check_model);
       readLvfModels(timing_group,
                     sta::format("ocv_sigma_{}_constraint", rf->to_string()),
                     sta::format("ocv_std_dev_{}_constraint", rf->to_string()),
                     sta::format("ocv_mean_shift_{}_constraint", rf->to_string()),
                     sta::format("ocv_skewness_{}_constraint", rf->to_string()),
-                    rf, check_models, CheckTableModel::checkAxes);
-      timing_attrs.setModel(rf, new CheckTableModel(cell, check_models));
+                    rf, &check_models, CheckTableModel::checkAxes);
+      timing_attrs.setModel(rf, new CheckTableModel(cell, std::move(check_models)));
       found_model = true;
     }
   }
@@ -2234,7 +2240,7 @@ bool
 LibertyReader::makeRetainTableModels(LibertyCell *cell,
                                      const LibertyGroup *timing_group,
                                      const RiseFall *rf,
-                                     TableModel *slew_model,
+                                     const TableModel *slew_model,
                                      TimingArcAttrs &timing_attrs)
 {
   std::string delay_name = sta::format("retaining_{}", rf->to_string());
@@ -2244,13 +2250,13 @@ LibertyReader::makeRetainTableModels(LibertyCell *cell,
                                            ScaleFactorType::cell,
                                            GateTableModel::checkAxes);
   if (delay_model) {
-    TableModels *delay_models = new TableModels(delay_model);
+    TableModels delay_models(delay_model);
     readLvfModels(timing_group,
                   sta::format("ocv_sigma_{}", delay_name),
                   sta::format("ocv_std_dev_{}", delay_name),
                   sta::format("ocv_mean_shift_{}", delay_name),
                   sta::format("ocv_skewness_{}", delay_name),
-                  rf, delay_models, GateTableModel::checkAxes);
+                  rf, &delay_models, GateTableModel::checkAxes);
 
     // retain_*_slew is the slew of the retain (contamination) arc.
     std::string slew_name = sta::format("retain_{}_slew", rf->to_string());
@@ -2260,22 +2266,24 @@ LibertyReader::makeRetainTableModels(LibertyCell *cell,
                      time_scale_,
                      ScaleFactorType::transition,
                      GateTableModel::checkAxes);
-    TableModel *retain_slew = retain_slew_model;
-    if (retain_slew == nullptr && slew_model)
-      retain_slew = new TableModel(slew_model->table(),
-                                   slew_model->tblTemplate(),
-                                   slew_model->scaleFactorType(), rf);
-    TableModels *slew_models = new TableModels(retain_slew);
-    if (retain_slew_model)
+    TableModels slew_models;
+    if (retain_slew_model) {
+      slew_models.setModel(retain_slew_model);
       readLvfModels(timing_group,
                     sta::format("ocv_sigma_{}", slew_name),
                     sta::format("ocv_std_dev_{}", slew_name),
                     sta::format("ocv_mean_shift_{}", slew_name),
                     sta::format("ocv_skewness_{}", slew_name),
-                    rf, slew_models, GateTableModel::checkAxes);
+                    rf, &slew_models, GateTableModel::checkAxes);
+    }
+    else if (slew_model)
+      slew_models.setModel(TableModel(slew_model->table(),
+                                      slew_model->tblTemplate(),
+                                      slew_model->scaleFactorType(), rf));
 
-    timing_attrs.setRetainModel(rf, new GateTableModel(cell, delay_models,
-                                                       slew_models));
+    timing_attrs.setRetainModel(rf, new GateTableModel(cell,
+                                                       std::move(delay_models),
+                                                       std::move(slew_models)));
     return true;
   }
   return false;
@@ -2998,11 +3006,9 @@ LibertyReader::makeScalarCheckModel(LibertyCell *cell,
   TablePtr table = std::make_shared<Table>(value);
   TableTemplate *tbl_template =
     library_->findTableTemplate("scalar", TableTemplateType::delay);
-  TableModel *table_model = new TableModel(std::move(table), tbl_template,
-                                           scale_factor_type, rf);
-
-  TableModels *check_models = new TableModels(table_model);
-  TimingModel *check_model = new CheckTableModel(cell, check_models);
+  TableModels check_models(TableModel(std::move(table), tbl_template,
+                                      scale_factor_type, rf));
+  TimingModel *check_model = new CheckTableModel(cell, std::move(check_models));
   return check_model;
 }
 
