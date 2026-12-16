@@ -530,8 +530,8 @@ CheckTableModel::findValue(const Pvt *pvt,
 {
   if (model) {
     float axis_value1, axis_value2, axis_value3;
-    findAxisValues(from_slew, to_slew, related_out_cap, axis_value1, axis_value2,
-                   axis_value3);
+    findAxisValues(model, from_slew, to_slew, related_out_cap, axis_value1,
+                   axis_value2, axis_value3);
     return model->findValue(cell_, pvt, axis_value1, axis_value2, axis_value3);
   }
   else
@@ -581,21 +581,22 @@ CheckTableModel::reportTableDelay(std::string_view result_name,
 {
   if (model) {
     float axis_value1, axis_value2, axis_value3;
-    findAxisValues(from_slew, to_slew, related_out_cap, axis_value1, axis_value2,
-                   axis_value3);
+    findAxisValues(model, from_slew, to_slew, related_out_cap, axis_value1,
+                   axis_value2, axis_value3);
     std::string result = reportPvt(cell_, pvt, digits);
     const Unit *time_unit = cell_->libertyLibrary()->units()->timeUnit();
-    result += check_models_->model()->reportValue(result_name, cell_, pvt,
-                                                  axis_value1, from_slew_annotation,
-                                                  axis_value2, axis_value3,
-                                                  time_unit, digits);
+    result += model->reportValue(result_name, cell_, pvt,
+                                 axis_value1, from_slew_annotation,
+                                 axis_value2, axis_value3,
+                                 time_unit, digits);
     return result;
   }
   return "";
 }
 
 void
-CheckTableModel::findAxisValues(float from_slew,
+CheckTableModel::findAxisValues(const TableModel *model,
+                                float from_slew,
                                 float to_slew,
                                 float related_out_cap,
                                 // Return values.
@@ -603,7 +604,6 @@ CheckTableModel::findAxisValues(float from_slew,
                                 float &axis_value2,
                                 float &axis_value3) const
 {
-  TableModel *model = check_models_->model();
   switch (model->order()) {
   case 0:
     axis_value1 = 0.0;

@@ -177,7 +177,8 @@ protected:
                   float from_slew,
                   float to_slew,
                   float related_out_cap) const;
-  void findAxisValues(float from_slew,
+  void findAxisValues(const TableModel *model,
+                      float from_slew,
                       float to_slew,
                       float related_out_cap,
                       // Return values.

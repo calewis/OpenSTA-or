@@ -3441,5 +3441,39 @@ TEST_F(StaLibertyTest, EmptyComplexAttrAndTimingRoleLookupSafe)
   EXPECT_NE(lib->findLibertyCell("C1"), nullptr);
 }
 
+TEST_F(StaLibertyTest, CheckTableModelPocvSwappedAxes)
+{
+  ScopedTempLib f("_check_pocv_axes.lib", wrapFixTestLib("check_pocv_axes_test", R"LIB(
+  delay_model : table_lookup ;
+  lu_table_template(nom_tmpl) { variable_1 : related_pin_transition ; variable_2 : constrained_pin_transition ; index_1("0.1, 0.5") ; index_2("0.1, 0.5") ; }
+  lu_table_template(sig_tmpl) { variable_1 : constrained_pin_transition ; variable_2 : related_pin_transition ; index_1("0.1, 0.5") ; index_2("0.1, 0.5") ; }
+  cell(FF_POCV) {
+    pin(CLK) { direction : input ; clock : true ; }
+    pin(D) { direction : input ;
+      timing() { related_pin : "CLK" ; timing_type : setup_rising ;
+        rise_constraint(nom_tmpl) { values("0.10, 0.20", "0.30, 0.40") ; }
+        ocv_sigma_rise_constraint(sig_tmpl) { sigma_type : early_and_late ; values("0.01, 0.02", "0.05, 0.06") ; } } } })LIB"));
+  LibertyLibrary *lib = sta_->readLiberty(f.path.c_str(), false);
+  ASSERT_NE(lib, nullptr);
+  LibertyCell *cell = lib->findLibertyCell("FF_POCV");
+  ASSERT_NE(cell, nullptr);
+  const CheckTableModel *ctm = nullptr;
+  for (const TimingArcSet *set : cell->timingArcSets()) {
+    for (const TimingArc *arc : set->arcs()) {
+      const auto *m = dynamic_cast<const CheckTableModel *>(arc->model());
+      if (m && arc->toEdge()->asRiseFall() == RiseFall::rise())
+        ctm = m;
+    }
+  }
+  ASSERT_NE(ctm, nullptr);
+  // from_slew (CLK) = 0.1ns, to_slew (D) = 0.5ns => nom 0.20ns, sigma 0.05ns.
+  ArcDelay d = ctm->checkDelay(nullptr, 0.1e-9f, 0.5e-9f, 0.0f,
+                               MinMax::max(), PocvMode::normal);
+  EXPECT_NEAR(d.mean(), 0.20e-9f, 1e-12f);
+  EXPECT_NEAR(d.stdDev(), 0.05e-9f, 1e-12f);
+  std::string rpt = ctm->reportCheckDelay(
+    nullptr, 0.1e-9f, "", 0.5e-9f, 0.0f, MinMax::max(), PocvMode::normal, 3);
+  EXPECT_NE(rpt.find("0.050"), std::string::npos) << rpt;
+}
 
 } // namespace sta
