@@ -221,6 +221,9 @@ protected:
                       std::string_view attr_name,
                       const LibertyCell *cell,
                       int line);
+  FuncExpr *parseWhenCached(std::string_view when,
+                            const LibertyCell *cell,
+                            int line);
 
   template <typename Node, typename... Args>
     requires requires(const Node &n) { n->line(); }
@@ -260,6 +263,8 @@ protected:
   std::map<std::string, float, std::less<>> var_map_;
   LibertyLibrary *library_{nullptr};
   LibertyAstArena arena_;
+  // Per-cell cache of parsed "when" expressions (keys point into arena_).
+  std::unordered_map<std::string_view, FuncExpr*> when_cache_;
 
   FloatSeq axis_values_buf_;
   FloatSeq ccs_idx1_buf_;

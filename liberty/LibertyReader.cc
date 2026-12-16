@@ -856,6 +856,7 @@ void
 LibertyReader::readCell(LibertyCell *cell,
                         AstGroupRef cell_group)
 {
+  when_cache_.clear();
   readBusTypes(cell, cell_group);
   // Make ports first because functions, timing arcs, etc. reference them.
   LibertyPortGroupMap port_group_map = makeCellPorts(cell, cell_group);
@@ -872,6 +873,8 @@ LibertyReader::readCell(LibertyCell *cell,
                                          cell->filename());
       cell->setTestCell(test_cell);
       readCell(test_cell, test_cell_group);
+      // Clear after recursive read so outer cell never sees test_cell ports.
+      when_cache_.clear();
     }
   }
 
@@ -1646,7 +1649,7 @@ LibertyReader::readLeakageGroups(LibertyCell *cell,
       }
     }
     FuncExpr *when = when_attr
-      ? parseFunc(when_attr->stringValue(), "when", cell, leak_group->line())
+      ? parseWhenCached(when_attr->stringValue(), cell, leak_group->line())
       : nullptr;
     if (val_attr) {
       if (auto [power, ok] = val_attr.value().floatValue(); ok) {
@@ -1867,9 +1870,9 @@ LibertyReader::readInternalPowerGroups(LibertyCell *cell,
       }
       LibertyPort *related_pg_port = findLibertyPortAttr(cell, rel_pg_attr);
       FuncExpr *when_expr = when_attr
-        ? parseFunc(when_attr->stringValue(), "when", cell, ipwr_group->line())
+        ? parseWhenCached(when_attr->stringValue(), cell, ipwr_group->line())
         : nullptr;
-      // Non-owning view into library pool.
+      // Non-owning view into when_cache_.
       const std::shared_ptr<FuncExpr> when(std::shared_ptr<void>{}, when_expr);
 
       AstGroupRef rf_pwr_grp[2]{};
@@ -1956,7 +1959,7 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
 
     if (when_attr) {
       if (std::string_view when = when_attr->stringValue(); !when.empty())
-        timing_attrs->setCond(parseFunc(when, "when", cell, when_attr->line()));
+        timing_attrs->setCond(parseWhenCached(when, cell, when_attr->line()));
     }
     if (sdf_attr)
       timing_attrs->setSdfCond(sdf_attr->stringValue());
@@ -2933,6 +2936,21 @@ LibertyReader::parseFunc(std::string_view func,
 {
   return parseFuncExpr(func, cell, filename_, line, attr_name, report_,
                        library_->funcExprPool());
+}
+
+FuncExpr *
+LibertyReader::parseWhenCached(std::string_view when,
+                               const LibertyCell *cell,
+                               int line)
+{
+  if (when.empty())
+    return nullptr;
+  if (auto it = when_cache_.find(when); it != when_cache_.end())
+    return it->second;
+  FuncExpr *expr = parseFunc(when, "when", cell, line);
+  if (expr)
+    when_cache_.emplace(when, expr);
+  return expr;
 }
 
 void
