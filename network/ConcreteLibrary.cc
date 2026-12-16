@@ -239,7 +239,6 @@ ConcreteCell::makeBusPortBit(ConcretePort *bus_port,
   bit_name += library_->busBrktRight();
   ConcretePort *port = makePort(bit_name, bit_index);
   bus_port->addPortBit(port);
-  addPortBit(port);
 }
 
 ConcretePort *

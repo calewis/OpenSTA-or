@@ -766,6 +766,13 @@ TEST(ConcretePortTest, AddPortBit) {
   // Bus already has auto-generated bits - this tests the addPortBit path
   EXPECT_TRUE(bus->hasMembers());
   EXPECT_EQ(bus->size(), 2);
+  EXPECT_EQ(cell->portBitCount(), 2);
+  ConcretePort *bit1 = bus->findBusBit(1);
+  ConcretePort *bit0 = bus->findBusBit(0);
+  ASSERT_NE(bit1, nullptr);
+  ASSERT_NE(bit0, nullptr);
+  EXPECT_EQ(bit1->pinIndex(), 0);
+  EXPECT_EQ(bit0->pinIndex(), 1);
 }
 
 TEST(ConcretePortTest, BusMemberIterator) {
