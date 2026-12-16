@@ -592,6 +592,7 @@ public:
                  float reference_time);
   float slew() const { return slew_; }
   float cap() const { return cap_; }
+  const Table *currents() const { return currents_.get(); }
   Table *releaseCurrents();
 
   float referenceTime() { return reference_time_; }

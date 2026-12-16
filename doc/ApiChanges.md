@@ -22,6 +22,11 @@ search.
 `FloatTable` and `Table::values3()` have been removed; use
 `Table::values()` or `Table::value(...)` instead.
 
+`OutputWaveforms` now stores waveforms in flat CSR arrays (`offsets`,
+`times`, `currents`, `ref_times`) instead of `Table1Seq` (`std::vector<Table*>`).
+`Table1Seq` has been removed, and `OutputWaveforms::currentWaveformRaw` and
+`voltageWaveformRaw` now return `Table` by value.
+
 ## 2026/12/04
 
 `Sim::evalExpr` accepts an optional `Bdd *bdd_mgr = nullptr` parameter for

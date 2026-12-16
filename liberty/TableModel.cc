@@ -27,14 +27,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
 
 #include "Delay.hh"
 #include "Error.hh"
-#include "ContainerHelpers.hh"
 #include "EnumNameMap.hh"
 #include "Format.hh"
 #include "LibertyClass.hh"
@@ -47,9 +45,10 @@
 
 namespace sta {
 
-size_t
+static size_t
 findValueIndex(float value,
-               const FloatSeq *values);
+               const float *values,
+               size_t size);
 static std::string
 reportPvt(const LibertyCell *cell,
           const Pvt *pvt,
@@ -1552,19 +1551,19 @@ TableAxis::inBounds(float value) const
 size_t
 TableAxis::findAxisIndex(float value) const
 {
-  return findValueIndex(value, &values_);
+  return findValueIndex(value, values_.data(), values_.size());
 }
 
 // Bisection search.
 // Assumes values are monotonically increasing.
-size_t
+static size_t
 findValueIndex(float value,
-               const FloatSeq *values)
+               const float *values,
+               size_t size)
 {
-  size_t size = values->size();
-  if (size <= 1 || value <= (*values)[0])
+  if (size <= 1 || value <= values[0])
     return 0;
-  else if (value >= (*values)[size - 1])
+  else if (value >= values[size - 1])
     // Return max_index-1 for value too large so interpolation pts are index,index+1.
     return size - 2;
   else {
@@ -1572,7 +1571,7 @@ findValueIndex(float value,
     size_t upper = size - 1;
     while (upper - lower > 1) {
       size_t mid = (upper + lower) >> 1;
-      if (value >= (*values)[mid])
+      if (value >= values[mid])
         lower = mid;
       else
         upper = mid;
@@ -1717,24 +1716,149 @@ tableVariableUnit(TableAxisVariable variable,
 
 ////////////////////////////////////////////////////////////////
 
+static float
+interpLinear(float x,
+             double x_lo,
+             double x_hi,
+             double y_lo,
+             double y_hi)
+{
+  const double dx = (static_cast<double>(x) - x_lo) / (x_hi - x_lo);
+  return (1.0 - dx) * y_lo + dx * y_hi;
+}
+
+template <typename T>
+static T
+interpBilinear(T dx1, T dx2, T y00, T y01, T y10, T y11)
+{
+  return (T(1) - dx1) * (T(1) - dx2) * y00
+    + dx1 * (T(1) - dx2) * y10
+    + dx1 * dx2 * y11
+    + (T(1) - dx1) * dx2 * y01;
+}
+
+struct OutputWaveforms::Stencil
+{
+  const OutputWaveforms &ow;
+  size_t w[4];
+  double dx1;
+  double dx2;
+
+  Stencil(const OutputWaveforms &ow,
+          float slew,
+          float cap) :
+    ow(ow)
+  {
+    auto axisFrac = [](const TableAxis *axis, float value, size_t &idx) {
+      const float *vals = axis->values().data();
+      idx = findValueIndex(value, vals, axis->size());
+      const double x_lo = vals[idx];
+      return (static_cast<double>(value) - x_lo)
+        / (static_cast<double>(vals[idx + 1]) - x_lo);
+    };
+    size_t si = 0;
+    size_t ci = 0;
+    dx1 = axisFrac(ow.slew_axis_.get(), slew, si);
+    dx2 = axisFrac(ow.cap_axis_.get(), cap, ci);
+    const size_t n = ow.cap_axis_->size();
+    w[0] = si * n + ci;
+    w[1] = w[0] + 1;
+    w[2] = w[0] + n;
+    w[3] = w[2] + 1;
+  }
+
+  double blend(double y00, double y01, double y10, double y11) const
+  {
+    return interpBilinear(dx1, dx2, y00, y01, y10, y11);
+  }
+
+  double blend(const double y[4]) const
+  {
+    return blend(y[0], y[1], y[2], y[3]);
+  }
+
+  double voltageTime(double volt) const
+  {
+    const float v = static_cast<float>(volt);
+    auto corner = [&](size_t idx) -> float {
+      const uint32_t begin = ow.offsets_[idx];
+      const float *volts = ow.voltages_.data() + begin;
+      const float *times = ow.times_.data() + begin;
+      const size_t i = findValueIndex(v, volts, ow.offsets_[idx + 1] - begin);
+      return times[i]
+        + (times[i + 1] - times[i]) * (v - volts[i]) / (volts[i + 1] - volts[i]);
+    };
+    return blend(corner(w[0]), corner(w[1]), corner(w[2]), corner(w[3]));
+  }
+
+  float timeVoltage(float time) const
+  {
+    double v_lo = 0.0;
+    double v_hi = ow.vdd_;
+    while (v_hi - v_lo > .001) {
+      const double v_mid = (v_hi + v_lo) * 0.5;
+      if (time > voltageTime(v_mid))
+        v_lo = v_mid;
+      else
+        v_hi = v_mid;
+    }
+    return (v_hi + v_lo) * 0.5;
+  }
+
+  float voltageCurrent(float volt) const
+  {
+    auto corner = [&](size_t idx) -> double {
+      const uint32_t begin = ow.offsets_[idx];
+      const size_t size = ow.offsets_[idx + 1] - begin;
+      const float *volts = ow.voltages_.data() + begin;
+      const float *currents = ow.currents_.data() + begin;
+      if (size == 1)
+        return currents[0];
+      if (volt < volts[0])
+        return 0.0;
+      if (volt > volts[size - 1])
+        return currents[size - 1];
+      const size_t i = findValueIndex(volt, volts, size);
+      return interpLinear(volt, volts[i], volts[i + 1],
+                          currents[i], currents[i + 1]);
+    };
+    return blend(corner(w[0]), corner(w[1]), corner(w[2]), corner(w[3]));
+  }
+
+  template <typename Fn>
+  Table sample(size_t count,
+               TableAxisVariable axis_var,
+               Fn &&sample_fn) const
+  {
+    FloatSeq axis_vals;
+    FloatSeq vals;
+    axis_vals.reserve(count);
+    vals.reserve(count);
+    for (size_t i = 0; i < count; i++) {
+      auto [ax, val] = sample_fn(i * ow.vdd_ / voltage_waveform_step_count_);
+      axis_vals.push_back(ax);
+      vals.push_back(val);
+    }
+    return Table(std::move(vals),
+                 std::make_shared<TableAxis>(axis_var, std::move(axis_vals)));
+  }
+};
+
 OutputWaveforms::OutputWaveforms(TableAxisPtr slew_axis,
                                  TableAxisPtr cap_axis,
                                  const RiseFall *rf,
-                                 Table1Seq &current_waveforms,
-                                 Table ref_times) :
+                                 std::vector<uint32_t> &&offsets,
+                                 FloatSeq &&times,
+                                 FloatSeq &&currents,
+                                 FloatSeq &&ref_times) :
   slew_axis_(std::move(slew_axis)),
   cap_axis_(std::move(cap_axis)),
   rf_(rf),
-  current_waveforms_(current_waveforms),
+  offsets_(std::move(offsets)),
+  times_(std::move(times)),
+  currents_(std::move(currents)),
   ref_times_(std::move(ref_times))
 {
-}
-
-OutputWaveforms::~OutputWaveforms()
-{
-  deleteContents(current_waveforms_);
-  deleteContents(voltage_waveforms_);
-  deleteContents(voltage_currents_);
 }
 
 bool
@@ -1743,100 +1867,87 @@ OutputWaveforms::checkAxes(const TableTemplate *tbl_template)
   const TableAxis *axis1 = tbl_template->axis1();
   const TableAxis *axis2 = tbl_template->axis2();
   const TableAxis *axis3 = tbl_template->axis3();
-  return (axis1 && axis1->variable() == TableAxisVariable::input_net_transition
-          && axis2->variable() == TableAxisVariable::time && axis3 == nullptr)
-      || (axis1 && axis1->variable() == TableAxisVariable::input_net_transition
-          && axis2
-          && axis2->variable() == TableAxisVariable::total_output_net_capacitance
-          && axis3->variable() == TableAxisVariable::time)
-      || (axis1
-          && axis1->variable() == TableAxisVariable::total_output_net_capacitance
-          && axis2 && axis2->variable() == TableAxisVariable::input_net_transition
-          && axis3->variable() == TableAxisVariable::time);
+  if (!axis1 || !axis2)
+    return false;
+  const TableAxisVariable var1 = axis1->variable();
+  const TableAxisVariable var2 = axis2->variable();
+  if (!axis3)
+    return var1 == TableAxisVariable::input_net_transition
+      && var2 == TableAxisVariable::time;
+  return axis3->variable() == TableAxisVariable::time
+    && ((var1 == TableAxisVariable::input_net_transition
+         && var2 == TableAxisVariable::total_output_net_capacitance)
+        || (var1 == TableAxisVariable::total_output_net_capacitance
+            && var2 == TableAxisVariable::input_net_transition));
 }
 
 void
 OutputWaveforms::ensureVoltageWaveforms(float vdd)
 {
-  if (voltage_waveforms_.empty()) {
-    vdd_ = vdd;
-    size_t size = current_waveforms_.size();
-    voltage_waveforms_.resize(size);
-    voltage_currents_.resize(size);
-    size_t cap_count = cap_axis_->size();
-    for (size_t slew_index = 0; slew_index < slew_axis_->size(); slew_index++) {
-      for (size_t cap_index = 0; cap_index < cap_count; cap_index++) {
-        size_t wave_index = slew_index * cap_count + cap_index;
-        findVoltages(wave_index, cap_axis_->axisValue(cap_index));
+  if (!voltages_.empty())
+    return;
+  vdd_ = vdd;
+  voltages_.resize(times_.size());
+  const size_t cap_count = cap_axis_->size();
+  // Fall currents are negative; negate dv so voltages ascend 0.0 -> vdd_.
+  const bool invert = (rf_ == RiseFall::fall());
+  for (size_t s = 0; s < slew_axis_->size(); s++) {
+    for (size_t c = 0; c < cap_count; c++) {
+      const size_t w = s * cap_count + c;
+      const uint32_t begin = offsets_[w];
+      const uint32_t end = offsets_[w + 1];
+      if (begin >= end)
+        continue;
+      const float cap = cap_axis_->axisValue(c);
+      float voltage = 0.0F;
+      voltages_[begin] = 0.0F;
+      for (uint32_t i = begin + 1; i < end - 1; i++) {
+        const float dv = (currents_[i] + currents_[i - 1]) / 2.0
+          * (times_[i] - times_[i - 1]) / cap;
+        voltage += invert ? -dv : dv;
+        voltages_[i] = voltage;
       }
+      voltages_[end - 1] = vdd_;
     }
   }
-}
-
-void
-OutputWaveforms::findVoltages(size_t wave_index,
-                              float cap)
-{
-  // Integrate current waveform to find voltage waveform.
-  // i = C dv/dt
-  FloatSeq volts;
-  Table *currents = current_waveforms_[wave_index];
-  const TableAxis *time_axis = currents->axis1();
-  float prev_time = time_axis->axisValue(0);
-  float prev_current = currents->value(0);
-  float voltage = 0.0;
-  volts.push_back(voltage);
-  bool always_rise = true;
-  bool invert = (always_rise && rf_ == RiseFall::fall());
-  for (size_t i = 1; i < time_axis->size(); i++) {
-    float time = time_axis->axisValue(i);
-    float current = currents->value(i);
-    float dv = (current + prev_current) / 2.0 * (time - prev_time) / cap;
-    voltage += invert ? -dv : dv;
-    volts.push_back(voltage);
-    prev_time = time;
-    prev_current = current;
-  }
-  volts[volts.size() - 1] = vdd_;
-  Table *volt_table = new Table(new FloatSeq(volts), currents->axis1ptr());
-  voltage_waveforms_[wave_index] = volt_table;
-
-  // Make voltage -> current table.
-  TableAxisPtr volt_axis = std::make_shared<TableAxis>(
-      TableAxisVariable::input_voltage, std::move(volts));
-  FloatSeq *currents1 = new FloatSeq(*currents->values());
-  Table *volt_currents = new Table(currents1, std::move(volt_axis));
-  voltage_currents_[wave_index] = volt_currents;
 }
 
 Table
 OutputWaveforms::currentWaveform(float slew,
                                  float cap)
 {
-  FloatSeq *times = new FloatSeq;
-  FloatSeq *currents = new FloatSeq;
-  for (size_t i = 0; i <= voltage_waveform_step_count_; i++) {
-    float volt = i * vdd_ / voltage_waveform_step_count_;
-    float time = voltageTime(slew, cap, volt);
-    float current = voltageCurrent(slew, cap, volt);
-    times->push_back(time);
-    currents->push_back(current);
-  }
-  TableAxisPtr time_axis =
-      std::make_shared<TableAxis>(TableAxisVariable::time, std::move(*times));
-  delete times;
-  return Table(currents, std::move(time_axis));
+  const Stencil st(*this, slew, cap);
+  return st.sample(voltage_waveform_step_count_ + 1, TableAxisVariable::time,
+                   [&](float v) {
+                     return std::pair{static_cast<float>(st.voltageTime(v)),
+                                      st.voltageCurrent(v)};
+                   });
 }
 
-const Table *
+Table
+OutputWaveforms::rawWaveform(const FloatSeq &vals,
+                             float slew,
+                             float cap) const
+{
+  if (vals.empty())
+    return Table();
+  const size_t w = slew_axis_->findAxisClosestIndex(slew) * cap_axis_->size()
+    + cap_axis_->findAxisClosestIndex(cap);
+  const uint32_t begin = offsets_[w];
+  const uint32_t end = offsets_[w + 1];
+  if (begin >= end)
+    return Table();
+  return Table(FloatSeq(vals.begin() + begin, vals.begin() + end),
+               std::make_shared<TableAxis>(
+                 TableAxisVariable::time,
+                 FloatSeq(times_.begin() + begin, times_.begin() + end)));
+}
+
+Table
 OutputWaveforms::currentWaveformRaw(float slew,
                                     float cap)
 {
-  size_t slew_index = slew_axis_->findAxisClosestIndex(slew);
-  size_t cap_index = cap_axis_->findAxisClosestIndex(cap);
-  size_t cap_count = cap_axis_->size();
-  size_t wave_index = slew_index * cap_count + cap_index;
-  return current_waveforms_[wave_index];
+  return rawWaveform(currents_, slew, cap);
 }
 
 float
@@ -1845,8 +1956,8 @@ OutputWaveforms::timeCurrent(float slew,
                              float time)
 {
   // Current waveform is not monotonic, so use volt/current correspondence.
-  float volt = timeVoltage(slew, cap, time);
-  return voltageCurrent(slew, cap, volt);
+  const Stencil st(*this, slew, cap);
+  return st.voltageCurrent(st.timeVoltage(time));
 }
 
 float
@@ -1854,78 +1965,7 @@ OutputWaveforms::timeVoltage(float slew,
                              float cap,
                              float time)
 {
-  size_t slew_index = slew_axis_->findAxisIndex(slew);
-  size_t cap_index = cap_axis_->findAxisIndex(cap);
-  size_t cap_count = cap_axis_->size();
-  size_t wave_index00 = slew_index * cap_count + cap_index;
-  size_t wave_index01 = slew_index * cap_count + (cap_index + 1);
-  size_t wave_index10 = (slew_index + 1) * cap_count + cap_index;
-  size_t wave_index11 = (slew_index + 1) * cap_count + (cap_index + 1);
-
-  size_t index1 = slew_index;
-  size_t index2 = cap_index;
-  double x1 = slew;
-  double x2 = cap;
-  double x1l = slew_axis_->axisValue(index1);
-  double x1u = slew_axis_->axisValue(index1 + 1);
-  double dx1 = (x1 - x1l) / (x1u - x1l);
-  double x2l = cap_axis_->axisValue(index2);
-  double x2u = cap_axis_->axisValue(index2 + 1);
-  double dx2 = (x2 - x2l) / (x2u - x2l);
-
-  double v_lo = 0.0;
-  double v_hi = vdd_;
-  double v_mid = (v_hi + v_lo) * 0.5;
-  double time_mid;
-  while (v_hi - v_lo > .001) {
-    time_mid = voltageTime1(v_mid, dx1, dx2, wave_index00, wave_index01,
-                            wave_index10, wave_index11);
-    if (time > time_mid) {
-      v_lo = v_mid;
-      v_mid = (v_hi + v_lo) * 0.5;
-    }
-    else {
-      v_hi = v_mid;
-      v_mid = (v_hi + v_lo) * 0.5;
-    }
-  }
-  return v_mid;
-}
-
-double
-OutputWaveforms::voltageTime1(double volt,
-                              double dx1,
-                              double dx2,
-                              size_t wave_index00,
-                              size_t wave_index01,
-                              size_t wave_index10,
-                              size_t wave_index11)
-{
-  double y00 = voltageTime2(volt, wave_index00);
-  double y01 = voltageTime2(volt, wave_index01);
-  double y10 = voltageTime2(volt, wave_index10);
-  double y11 = voltageTime2(volt, wave_index11);
-  double time = (1 - dx1) * (1 - dx2) * y00 + dx1 * (1 - dx2) * y10 + dx1 * dx2 * y11
-      + (1 - dx1) * dx2 * y01;
-  return time;
-}
-
-float
-OutputWaveforms::voltageTime2(float volt,
-                              size_t wave_index)
-{
-  const Table *voltage_waveform = voltage_waveforms_[wave_index];
-  const FloatSeq *voltages = voltage_waveform->values();
-  size_t index1 = findValueIndex(volt, voltages);
-  float volt_lo = (*voltages)[index1];
-  float volt_hi = (*voltages)[index1 + 1];
-  float dv = volt_hi - volt_lo;
-
-  const TableAxis *time_axis = voltage_waveform->axis1();
-  float time_lo = time_axis->axisValue(index1);
-  float time_hi = time_axis->axisValue(index1 + 1);
-  float dt = time_hi - time_lo;
-  return time_lo + dt * (volt - volt_lo) / dv;
+  return Stencil(*this, slew, cap).timeVoltage(time);
 }
 
 float
@@ -1933,217 +1973,91 @@ OutputWaveforms::voltageCurrent(float slew,
                                 float cap,
                                 float volt)
 {
-  return waveformValue(slew, cap, volt, voltage_currents_);
-}
-
-// findValueClip's linear piece. The upper end of an interior segment belongs
-// to the next segment, except at the last axis point.
-struct CurrentPiece {
-  size_t index = 0;
-  bool below = false;
-  bool above = false;
-  bool constant = false;
-  float lo = 0.0;
-  float hi = 0.0;
-  bool lo_open = false;
-  bool hi_open = false;
-};
-
-static CurrentPiece
-currentPiece(const Table *table,
-             float axis_value)
-{
-  CurrentPiece piece;
-  const TableAxis *axis = table->axis1();
-  size_t size = axis->size();
-  if (size <= 1) {
-    piece.constant = true;
-    piece.lo = -std::numeric_limits<float>::infinity();
-    piece.hi = std::numeric_limits<float>::infinity();
-    return piece;
-  }
-  piece.index = axis->findAxisIndex(axis_value);
-  float x_lo = axis->axisValue(piece.index);
-  float x_hi = axis->axisValue(piece.index + 1);
-  if (axis_value < x_lo) {
-    piece.below = true;
-    piece.lo = -std::numeric_limits<float>::infinity();
-    piece.hi = x_lo;
-    piece.hi_open = true;
-    return piece;
-  }
-  if (axis_value > x_hi) {
-    piece.above = true;
-    piece.lo = x_hi;
-    piece.lo_open = true;
-    piece.hi = std::numeric_limits<float>::infinity();
-    return piece;
-  }
-  piece.lo = x_lo;
-  piece.hi = x_hi;
-  piece.hi_open = piece.index + 2 < size;
-  return piece;
-}
-
-static bool
-inCurrentPiece(const CurrentPiece &piece,
-               float axis_value)
-{
-  if (axis_value < piece.lo || (piece.lo_open && axis_value == piece.lo))
-    return false;
-  if (axis_value > piece.hi || (piece.hi_open && axis_value == piece.hi))
-    return false;
-  return true;
-}
-
-static float
-pieceCurrent(const Table *table,
-             const CurrentPiece &piece,
-             float axis_value)
-{
-  if (piece.constant)
-    return table->value(0);
-  if (piece.below)
-    return 0.0;
-  if (piece.above)
-    return table->value(table->axis1()->size() - 1);
-  double x1 = axis_value;
-  double x1l = table->axis1()->axisValue(piece.index);
-  double x1u = table->axis1()->axisValue(piece.index + 1);
-  double y1 = table->value(piece.index);
-  double y2 = table->value(piece.index + 1);
-  double dx1 = (x1 - x1l) / (x1u - x1l);
-  return (1.0 - dx1) * y1 + dx1 * y2;
+  return Stencil(*this, slew, cap).voltageCurrent(volt);
 }
 
 OutputWaveforms::LinearCurrent
 OutputWaveforms::voltageCurrentLinear(float slew,
-                                     float cap,
-                                     float volt,
-                                     float v_lo,
-                                     float v_hi)
+                                      float cap,
+                                      float volt,
+                                      float v_lo,
+                                      float v_hi)
 {
-  LinearCurrent fit;
-  size_t slew_index = slew_axis_->findAxisIndex(slew);
-  size_t cap_index = cap_axis_->findAxisIndex(cap);
-  size_t cap_count = cap_axis_->size();
-  const Table *waveforms[4] = {
-    voltage_currents_[slew_index * cap_count + cap_index],
-    voltage_currents_[slew_index * cap_count + (cap_index + 1)],
-    voltage_currents_[(slew_index + 1) * cap_count + cap_index],
-    voltage_currents_[(slew_index + 1) * cap_count + (cap_index + 1)]
-  };
-  float axis_lo = std::min(v_lo, v_hi);
-  float axis_hi = std::max(v_lo, v_hi);
-  CurrentPiece pieces[4];
+  const Stencil st(*this, slew, cap);
+  // Probed volt may sit outside [v_lo, v_hi] after a rail clamp; all three
+  // points stay in one findValueClip piece iff [v_min, v_max] does.
+  const float v_min = std::min({v_lo, v_hi, volt});
+  const float v_max = std::max({v_lo, v_hi, volt});
+  double y_v[4]{};
+  double y_lo[4]{};
+  double y_hi[4]{};
   for (int i = 0; i < 4; i++) {
-    pieces[i] = currentPiece(waveforms[i], axis_lo);
-    // The probed voltage can sit outside [v_lo, v_hi] when a rail clamp
-    // moves an endpoint. findValueClip is flat there; do not extrapolate.
-    if (!inCurrentPiece(pieces[i], axis_hi)
-        || !inCurrentPiece(pieces[i], volt)
-        || !inCurrentPiece(pieces[i], v_lo)
-        || !inCurrentPiece(pieces[i], v_hi))
-      return fit;
+    const uint32_t begin = offsets_[st.w[i]];
+    const size_t size = offsets_[st.w[i] + 1] - begin;
+    const float *volts = voltages_.data() + begin;
+    const float *currents = currents_.data() + begin;
+    if (size <= 1) {
+      y_v[i] = y_lo[i] = y_hi[i] = currents[0];
+      continue;
+    }
+    if (v_min < volts[0]) {
+      if (v_max >= volts[0])
+        return {};
+      y_v[i] = y_lo[i] = y_hi[i] = 0.0;
+      continue;
+    }
+    if (v_max > volts[size - 1]) {
+      if (v_min <= volts[size - 1])
+        return {};
+      y_v[i] = y_lo[i] = y_hi[i] = currents[size - 1];
+      continue;
+    }
+    const size_t idx = findValueIndex(v_min, volts, size);
+    if (idx + 2 < size && v_max >= volts[idx + 1])
+      return {};
+    const float x_lo = volts[idx];
+    const float x_hi = volts[idx + 1];
+    const float c0 = currents[idx];
+    const float c1 = currents[idx + 1];
+    y_v[i] = interpLinear(volt, x_lo, x_hi, c0, c1);
+    y_lo[i] = interpLinear(v_lo, x_lo, x_hi, c0, c1);
+    y_hi[i] = interpLinear(v_hi, x_lo, x_hi, c0, c1);
   }
-
-  double x1l = slew_axis_->axisValue(slew_index);
-  double x1u = slew_axis_->axisValue(slew_index + 1);
-  double dx1 = (slew - x1l) / (x1u - x1l);
-  double x2l = cap_axis_->axisValue(cap_index);
-  double x2u = cap_axis_->axisValue(cap_index + 1);
-  double dx2 = (cap - x2l) / (x2u - x2l);
-  // waveformValue order: y00, y10, y11, y01.
-  const double w00 = (1.0 - dx1) * (1.0 - dx2);
-  const double w10 = dx1 * (1.0 - dx2);
-  const double w11 = dx1 * dx2;
-  const double w01 = (1.0 - dx1) * dx2;
-  auto blend = [&](float axis_value) {
-    double y00 = pieceCurrent(waveforms[0], pieces[0], axis_value);
-    double y01 = pieceCurrent(waveforms[1], pieces[1], axis_value);
-    double y10 = pieceCurrent(waveforms[2], pieces[2], axis_value);
-    double y11 = pieceCurrent(waveforms[3], pieces[3], axis_value);
-    return static_cast<float>(w00 * y00 + w10 * y10 + w11 * y11 + w01 * y01);
-  };
-  fit.current = blend(volt);
-  fit.current_lo = blend(v_lo);
-  fit.current_hi = blend(v_hi);
+  LinearCurrent fit;
+  fit.current = static_cast<float>(st.blend(y_v));
+  fit.current_lo = static_cast<float>(st.blend(y_lo));
+  fit.current_hi = static_cast<float>(st.blend(y_hi));
   fit.linear = true;
   return fit;
 }
 
 float
-OutputWaveforms::waveformValue(float slew,
-                               float cap,
-                               float axis_value,
-                               Table1Seq &waveforms)
-{
-  size_t slew_index = slew_axis_->findAxisIndex(slew);
-  size_t cap_index = cap_axis_->findAxisIndex(cap);
-  size_t cap_count = cap_axis_->size();
-  size_t wave_index00 = slew_index * cap_count + cap_index;
-  size_t wave_index01 = slew_index * cap_count + (cap_index + 1);
-  size_t wave_index10 = (slew_index + 1) * cap_count + cap_index;
-  size_t wave_index11 = (slew_index + 1) * cap_count + (cap_index + 1);
-
-  const Table *waveform00 = waveforms[wave_index00];
-  const Table *waveform01 = waveforms[wave_index01];
-  const Table *waveform10 = waveforms[wave_index10];
-  const Table *waveform11 = waveforms[wave_index11];
-
-  // Interpolate waveform samples at voltage steps.
-  size_t index1 = slew_index;
-  size_t index2 = cap_index;
-  double x1 = slew;
-  double x2 = cap;
-  double x1l = slew_axis_->axisValue(index1);
-  double x1u = slew_axis_->axisValue(index1 + 1);
-  double dx1 = (x1 - x1l) / (x1u - x1l);
-  double x2l = cap_axis_->axisValue(index2);
-  double x2u = cap_axis_->axisValue(index2 + 1);
-  double dx2 = (x2 - x2l) / (x2u - x2l);
-
-  double y00 = waveform00->findValueClip(axis_value);
-  double y01 = waveform01->findValueClip(axis_value);
-  double y10 = waveform10->findValueClip(axis_value);
-  double y11 = waveform11->findValueClip(axis_value);
-  double wave_value = (1 - dx1) * (1 - dx2) * y00 + dx1 * (1 - dx2) * y10
-      + dx1 * dx2 * y11 + (1 - dx1) * dx2 * y01;
-  return wave_value;
-}
-
-float
 OutputWaveforms::referenceTime(float slew)
 {
-  return ref_times_.findValue(slew);
+  if (slew_axis_->size() == 1)
+    return ref_times_[0];
+  const size_t idx = slew_axis_->findAxisIndex(slew);
+  return interpLinear(slew, slew_axis_->axisValue(idx),
+                      slew_axis_->axisValue(idx + 1),
+                      ref_times_[idx], ref_times_[idx + 1]);
 }
 
 Table
 OutputWaveforms::voltageWaveform(float slew,
                                  float cap)
 {
-  FloatSeq times;
-  FloatSeq volts;
-  for (size_t i = 0; i <= voltage_waveform_step_count_; i++) {
-    float volt = i * vdd_ / voltage_waveform_step_count_;
-    float time = voltageTime(slew, cap, volt);
-    times.push_back(time);
-    volts.push_back(volt);
-  }
-  TableAxisPtr time_axis =
-      std::make_shared<TableAxis>(TableAxisVariable::time, std::move(times));
-  return Table(std::move(volts), std::move(time_axis));
+  const Stencil st(*this, slew, cap);
+  return st.sample(voltage_waveform_step_count_ + 1, TableAxisVariable::time,
+                   [&](float v) {
+                     return std::pair{static_cast<float>(st.voltageTime(v)), v};
+                   });
 }
 
-const Table *
+Table
 OutputWaveforms::voltageWaveformRaw(float slew,
                                     float cap)
 {
-  size_t slew_index = slew_axis_->findAxisClosestIndex(slew);
-  size_t cap_index = cap_axis_->findAxisClosestIndex(cap);
-  size_t cap_count = cap_axis_->size();
-  size_t wave_index = slew_index * cap_count + cap_index;
-  return voltage_waveforms_[wave_index];
+  return rawWaveform(voltages_, slew, cap);
 }
 
 float
@@ -2151,29 +2065,7 @@ OutputWaveforms::voltageTime(float slew,
                              float cap,
                              float volt)
 {
-  size_t slew_index = slew_axis_->findAxisIndex(slew);
-  size_t cap_index = cap_axis_->findAxisIndex(cap);
-  size_t cap_count = cap_axis_->size();
-  size_t wave_index00 = slew_index * cap_count + cap_index;
-  size_t wave_index01 = slew_index * cap_count + (cap_index + 1);
-  size_t wave_index10 = (slew_index + 1) * cap_count + cap_index;
-  size_t wave_index11 = (slew_index + 1) * cap_count + (cap_index + 1);
-
-  // Interpolate waveform samples at voltage steps.
-  size_t index1 = slew_index;
-  size_t index2 = cap_index;
-  double x1 = slew;
-  double x2 = cap;
-  double x1l = slew_axis_->axisValue(index1);
-  double x1u = slew_axis_->axisValue(index1 + 1);
-  double dx1 = (x1 - x1l) / (x1u - x1l);
-  double x2l = cap_axis_->axisValue(index2);
-  double x2u = cap_axis_->axisValue(index2 + 1);
-  double dx2 = (x2 - x2l) / (x2u - x2l);
-
-  double time = voltageTime1(volt, dx1, dx2, wave_index00, wave_index01,
-                             wave_index10, wave_index11);
-  return time;
+  return Stencil(*this, slew, cap).voltageTime(volt);
 }
 
 float
@@ -2195,66 +2087,31 @@ OutputWaveforms::beginEndTime(float slew,
                               float cap,
                               bool begin)
 {
-  size_t slew_index = slew_axis_->findAxisIndex(slew);
-  size_t cap_index = cap_axis_->findAxisIndex(cap);
-  size_t cap_count = cap_axis_->size();
-  size_t wave_index00 = slew_index * cap_count + cap_index;
-  size_t wave_index01 = slew_index * cap_count + (cap_index + 1);
-  size_t wave_index10 = (slew_index + 1) * cap_count + cap_index;
-  size_t wave_index11 = (slew_index + 1) * cap_count + (cap_index + 1);
-
-  const Table *waveform00 = current_waveforms_[wave_index00];
-  const Table *waveform01 = current_waveforms_[wave_index01];
-  const Table *waveform10 = current_waveforms_[wave_index10];
-  const Table *waveform11 = current_waveforms_[wave_index11];
-
-  // Interpolate waveform samples at voltage steps.
-  size_t index1 = slew_index;
-  size_t index2 = cap_index;
-  float x1 = slew;
-  float x2 = cap;
-  float x1l = slew_axis_->axisValue(index1);
-  float x1u = slew_axis_->axisValue(index1 + 1);
-  float dx1 = (x1 - x1l) / (x1u - x1l);
-  float x2l = cap_axis_->axisValue(index2);
-  float x2u = cap_axis_->axisValue(index2 + 1);
-  float dx2 = (x2 - x2l) / (x2u - x2l);
-
-  float y00, y01, y10, y11;
-  if (begin) {
-    y00 = waveform00->axis1()->min();
-    y01 = waveform01->axis1()->min();
-    y10 = waveform10->axis1()->min();
-    y11 = waveform11->axis1()->min();
-  }
-  else {
-    y00 = waveform00->axis1()->max();
-    y01 = waveform01->axis1()->max();
-    y10 = waveform10->axis1()->max();
-    y11 = waveform11->axis1()->max();
-  }
-
-  float wave_value = (1 - dx1) * (1 - dx2) * y00 + dx1 * (1 - dx2) * y10
-      + dx1 * dx2 * y11 + (1 - dx1) * dx2 * y01;
-  return wave_value;
+  // Keep float (not double) math to stay bit-exact with upstream begin/endTime.
+  const size_t si = slew_axis_->findAxisIndex(slew);
+  const size_t ci = cap_axis_->findAxisIndex(cap);
+  const size_t n = cap_axis_->size();
+  const float x1l = slew_axis_->axisValue(si);
+  const float dx1 = (slew - x1l) / (slew_axis_->axisValue(si + 1) - x1l);
+  const float x2l = cap_axis_->axisValue(ci);
+  const float dx2 = (cap - x2l) / (cap_axis_->axisValue(ci + 1) - x2l);
+  auto corner = [&](size_t w) -> float {
+    return times_[begin ? offsets_[w] : offsets_[w + 1] - 1];
+  };
+  return interpBilinear(dx1, dx2,
+                        corner(si * n + ci), corner(si * n + ci + 1),
+                        corner((si + 1) * n + ci), corner((si + 1) * n + ci + 1));
 }
 
 Table
 OutputWaveforms::voltageCurrentWaveform(float slew,
                                         float cap)
 {
-  FloatSeq *volts = new FloatSeq;
-  FloatSeq *currents = new FloatSeq;
-  for (size_t i = 0; i < voltage_waveform_step_count_; i++) {
-    float volt = i * vdd_ / voltage_waveform_step_count_;
-    float current = voltageCurrent(slew, cap, volt);
-    volts->push_back(volt);
-    currents->push_back(current);
-  }
-  TableAxisPtr volt_axis = std::make_shared<TableAxis>(
-      TableAxisVariable::input_voltage, std::move(*volts));
-  delete volts;
-  return Table(currents, std::move(volt_axis));
+  const Stencil st(*this, slew, cap);
+  return st.sample(voltage_waveform_step_count_, TableAxisVariable::input_voltage,
+                   [&](float v) {
+                     return std::pair{v, st.voltageCurrent(v)};
+                   });
 }
 
 // Incremental resistance at final value of waveform.
@@ -2263,15 +2120,9 @@ OutputWaveforms::voltageCurrentWaveform(float slew,
 float
 OutputWaveforms::finalResistance()
 {
-  size_t slew_index = 0;
-  size_t cap_count = cap_axis_->size();
-  size_t cap_index = cap_count - 1;
-  size_t wave_index = slew_index * cap_count + cap_index;
-  const Table *voltage_currents = voltage_currents_[wave_index];
-  const FloatSeq &voltages = voltage_currents->axis1()->values();
-  FloatSeq *currents = voltage_currents->values();
-  size_t idx_last1 = voltages.size() - 2;
-  return (vdd_ - voltages[idx_last1]) / std::abs((*currents)[idx_last1]);
+  // Min-slew (row 0), max-cap waveform ends at offsets_[cap_axis_->size()].
+  const size_t idx = offsets_[cap_axis_->size()] - 2;
+  return (vdd_ - voltages_[idx]) / std::abs(currents_[idx]);
 }
 
 ////////////////////////////////////////////////////////////////

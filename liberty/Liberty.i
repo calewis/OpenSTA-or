@@ -493,19 +493,17 @@ voltage_waveform(float in_slew,
   return Table();
 }
 
-const Table *
+Table
 voltage_waveform_raw(float in_slew,
                      float load_cap)
 {
   GateTableModel *gate_model = self->gateTableModel();
   if (gate_model) {
     OutputWaveforms *waveforms = gate_model->outputWaveforms();
-    if (waveforms) {
-      const Table *waveform = waveforms->voltageWaveformRaw(in_slew, load_cap);
-      return waveform;
-    }
+    if (waveforms)
+      return waveforms->voltageWaveformRaw(in_slew, load_cap);
   }
-  return nullptr;
+  return Table();
 }
 
 Table
@@ -523,19 +521,17 @@ current_waveform(float in_slew,
   return Table();
 }
 
-const Table *
+Table
 current_waveform_raw(float in_slew,
                      float load_cap)
 {
   GateTableModel *gate_model = self->gateTableModel();
   if (gate_model) {
     OutputWaveforms *waveforms = gate_model->outputWaveforms();
-    if (waveforms) {
-      const Table *waveform = waveforms->currentWaveformRaw(in_slew, load_cap);
-      return waveform;
-    }
+    if (waveforms)
+      return waveforms->currentWaveformRaw(in_slew, load_cap);
   }
-  return nullptr;
+  return Table();
 }
 
 Table

@@ -1181,13 +1181,12 @@ TEST_F(LibertyParityTest, BlibEmptyStringsAndScalarFloatFastPath)
     for (const TimingArc *arc : nc->timingArcSets()[0]->arcs()) {
       auto *gm = dynamic_cast<const GateTableModel *>(arc->model());
       ASSERT_TRUE(gm && gm->outputWaveforms());
-      const Table *raw = gm->outputWaveforms()->currentWaveformRaw(0.02e-9f, 0.005e-12f);
-      ASSERT_NE(raw, nullptr);
-      ASSERT_EQ(raw->order(), 1);
-      ASSERT_EQ(raw->axis1()->size(), 1u);
-      EXPECT_FLOAT_EQ(raw->axis1()->axisValue(0), 0.010e-9f);
+      Table raw = gm->outputWaveforms()->currentWaveformRaw(0.02e-9f, 0.005e-12f);
+      ASSERT_EQ(raw.order(), 1);
+      ASSERT_EQ(raw.axis1()->size(), 1u);
+      EXPECT_FLOAT_EQ(raw.axis1()->axisValue(0), 0.010e-9f);
       bool rise = (arc->toEdge() == Transition::rise());
-      EXPECT_FLOAT_EQ(raw->value(0), rise ? 0.075e-3f : -0.040e-3f);
+      EXPECT_FLOAT_EQ(raw.value(0), rise ? 0.075e-3f : -0.040e-3f);
       seen |= rise ? 1u : 2u;
     }
     EXPECT_EQ(seen, 3u);

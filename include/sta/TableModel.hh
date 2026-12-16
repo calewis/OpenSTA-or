@@ -25,6 +25,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -48,8 +49,6 @@ class TableAxis;
 class OutputWaveforms;
 
 using FloatSeq = std::vector<float>;
-// Sequence of 1D tables (order 1).
-using Table1Seq = std::vector<Table*>;
 using Waveform = Table;
 using TableModelsEarlyLate = std::array<TableModel*, EarlyLate::index_count>;
 
@@ -437,20 +436,22 @@ private:
   std::vector<TableModel> capacitance_models_;
 };
 
-// Two dimensional (slew/cap) table of one dimensional time/current tables.
+// Two dimensional (slew/cap) CSR table of one dimensional time/current/voltage waveforms.
 class OutputWaveforms
 {
 public:
   OutputWaveforms(TableAxisPtr slew_axis,
                   TableAxisPtr cap_axis,
                   const RiseFall *rf,
-                  Table1Seq &current_waveforms,
-                  Table ref_times);
-  ~OutputWaveforms();
+                  std::vector<uint32_t> &&offsets,
+                  FloatSeq &&times,
+                  FloatSeq &&currents,
+                  FloatSeq &&ref_times);
+  ~OutputWaveforms() = default;
   const RiseFall *rf() const { return rf_; }
   const TableAxis *slewAxis() const { return slew_axis_.get(); }
   const TableAxis *capAxis() const { return cap_axis_.get(); }
-  // Make voltage wavefroms from liberty time/current values.
+  // Make voltage waveforms from liberty time/current values.
   // Required before voltageTime, timeVoltage, voltageCurrent.
   void ensureVoltageWaveforms(float vdd);
   float timeCurrent(float slew,
@@ -488,47 +489,39 @@ public:
   Table currentWaveform(float slew,
                         float cap);
   // Waveform closest to slew/cap; no interpolation.
-  const Table *currentWaveformRaw(float slew,
-                                  float cap);
+  Table currentWaveformRaw(float slew,
+                           float cap);
   Table voltageWaveform(float in_slew,
                         float load_cap);
   // Waveform closest to slew/cap; no interpolation.
-  const Table *voltageWaveformRaw(float slew,
-                                  float cap);
+  Table voltageWaveformRaw(float slew,
+                           float cap);
   Table voltageCurrentWaveform(float slew,
                                float cap);
   // V/I for last segment of min slew/max cap.
   float finalResistance();
 
 private:
-  void findVoltages(size_t wave_index,
-                    float cap);
-  float waveformValue(float slew,
-                      float cap,
-                      float axis_value,
-                      Table1Seq &waveforms);
+  struct Stencil;
+  Table rawWaveform(const FloatSeq &vals,
+                    float slew,
+                    float cap) const;
   float beginEndTime(float slew,
                      float cap,
                      bool begin);
-  double voltageTime1(double volt,
-                      double dx1,
-                      double dx2,
-                      size_t wave_index00,
-                      size_t wave_index01,
-                      size_t wave_index10,
-                      size_t wave_index11);
-  float voltageTime2(float volt,
-                     size_t wave_index);
 
   // Row.
   TableAxisPtr slew_axis_;
   // Column.
   TableAxisPtr cap_axis_;
   const RiseFall *rf_;
-  Table1Seq current_waveforms_;   // from liberty (1D tables)
-  Table1Seq voltage_waveforms_;
-  Table1Seq voltage_currents_;
-  Table ref_times_;
+  // CSR arrays over slew_size * cap_size waveforms:
+  // waveform w spans [offsets_[w], offsets_[w + 1]).
+  std::vector<uint32_t> offsets_;
+  FloatSeq times_;
+  FloatSeq currents_;
+  FloatSeq voltages_;   // lazy ascending 0.0 -> vdd_
+  FloatSeq ref_times_;  // 1D indexed by slew_axis_
   float vdd_{0.0F};
   static constexpr size_t voltage_waveform_step_count_ = 100;
 };

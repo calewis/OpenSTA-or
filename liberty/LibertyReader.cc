@@ -2518,28 +2518,58 @@ LibertyReader::makeOutputWaveforms(const LibertyGroup *current_group,
   TableAxisPtr cap_axis =
     make_shared<TableAxis>(TableAxisVariable::total_output_net_capacitance,
                            std::move(cap_values));
-  FloatSeq ref_times(slew_size);
-  Table1Seq current_waveforms(slew_size * cap_size);
+  FloatSeq ref_times(slew_size, 0.0F);
+  const size_t grid_size = slew_size * cap_size;
+  std::vector<OutputWaveform *> grid(grid_size, nullptr);
   for (OutputWaveform &waveform : output_currents) {
-    size_t slew_index, cap_index;
-    bool slew_exists, cap_exists;
+    size_t slew_index = 0;
+    size_t cap_index = 0;
+    bool slew_exists = false;
+    bool cap_exists = false;
     slew_axis->findAxisIndex(waveform.slew(), slew_index, slew_exists);
     cap_axis->findAxisIndex(waveform.cap(), cap_index, cap_exists);
     if (slew_exists && cap_exists) {
-      size_t index = slew_index * cap_axis->size() + cap_index;
-      current_waveforms[index] = waveform.releaseCurrents();
+      size_t index = slew_index * cap_size + cap_index;
+      grid[index] = &waveform;
       ref_times[slew_index] = waveform.referenceTime();
     }
     else
       warn(1221, current_group, "output current waveform {:.2e} {:.2e} not found.",
-              waveform.slew(),
-              waveform.cap());
+           waveform.slew(),
+           waveform.cap());
   }
-  Table ref_time_tbl(std::move(ref_times), slew_axis);
+  std::vector<uint32_t> offsets(grid_size + 1, 0);
+  size_t total_samples = 0;
+  for (size_t w = 0; w < grid_size; w++) {
+    offsets[w] = static_cast<uint32_t>(total_samples);
+    if (grid[w]) {
+      const Table *tbl = grid[w]->currents();
+      if (tbl && tbl->axis1())
+        total_samples += tbl->axis1()->size();
+    }
+  }
+  offsets[grid_size] = static_cast<uint32_t>(total_samples);
+  FloatSeq times;
+  FloatSeq currents;
+  times.reserve(total_samples);
+  currents.reserve(total_samples);
+  for (size_t w = 0; w < grid_size; w++) {
+    if (grid[w]) {
+      const Table *tbl = grid[w]->currents();
+      if (tbl && tbl->axis1() && tbl->values()) {
+        const FloatSeq &tvals = tbl->axis1()->values();
+        const FloatSeq &cvals = *tbl->values();
+        times.insert(times.end(), tvals.begin(), tvals.end());
+        currents.insert(currents.end(), cvals.begin(), cvals.end());
+      }
+    }
+  }
   OutputWaveforms *output_current = new OutputWaveforms(std::move(slew_axis),
                                                         std::move(cap_axis), rf,
-                                                        current_waveforms,
-                                                        std::move(ref_time_tbl));
+                                                        std::move(offsets),
+                                                        std::move(times),
+                                                        std::move(currents),
+                                                        std::move(ref_times));
   return output_current;
 }
 
