@@ -1514,4 +1514,33 @@ TEST(LibertyFloatParseTest, BitExactnessAgainstStrtof)
 }
 
 
+TEST_F(LibertyParityTest, ThreadedGzipMultiChunkParity)
+{
+  std::string body;
+  body.reserve(900000);
+  for (int i = 0; i < 1200; ++i)
+    body += "  /* " + std::string(640, 'm') + " */\n"
+      + parityMinCell("TH_CELL_" + std::to_string(i));
+  std::string full_lib = parityWrapLib("threaded_gz_parity", body);
+  ASSERT_GT(full_lib.size(), 3 * kChunkBoundary);
+
+  size_t split = full_lib.size() / 2;
+  ParityReadOutcome ref = evalLib(writeTempFile(full_lib, "_th_plain.lib").path());
+  ParityReadOutcome gz_res = evalLib(writeTempGzip(full_lib, "_th_multi.lib.gz").path());
+  ParityReadOutcome concat_res = evalLib(writeTempFile(
+    gzipCompressBytes(std::string_view(full_lib).substr(0, split))
+    + gzipCompressBytes(std::string_view(full_lib).substr(split)),
+    "_th_concat.lib.gz").path());
+  ASSERT_TRUE(ref.lib && gz_res.lib && concat_res.lib);
+  EXPECT_EQ(ref.dom.cells, 1200u);
+  EXPECT_EQ(gz_res.dom.digest, ref.dom.digest);
+  EXPECT_EQ(concat_res.dom.digest, ref.dom.digest);
+
+  // Clean worker thread shutdown on mid-stream syntax error.
+  std::string bad_lib = full_lib;
+  bad_lib.insert(bad_lib.size() - 4, "  bad_syntax !!! ;\n");
+  EXPECT_THROW(loadLib(writeTempGzip(bad_lib, "_th_bad_syn.lib.gz").path()), Exception);
+}
+
+
 } // namespace sta

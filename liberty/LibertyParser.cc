@@ -26,14 +26,17 @@
 
 #include <algorithm>
 #include <array>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 #include <zlib.h>
@@ -104,7 +107,8 @@ struct LibertyFileCloser
   }
 };
 
-// Streaming zlib inflate state (handles concatenated RFC 1952 gzip members).
+// Streaming zlib inflate with lazy 2-slot ping-pong background producer
+// (started after primeFirstChunk so <256 KiB files pay zero thread overhead).
 struct LibertyGzState
 {
   std::unique_ptr<FILE, LibertyFileCloser> fp;
@@ -114,8 +118,28 @@ struct LibertyGzState
   bool gz_io_error{false};
   unsigned char in_buf[kLibertyChunkSize];
 
+  std::vector<char> slot_buf[2];
+  size_t slot_len[2]{0, 0};
+  bool slot_ready[2]{false, false};
+  size_t read_idx{0};
+  size_t write_idx{0};
+  std::mutex mu;
+  std::condition_variable cv;
+  bool stop{false};
+  bool done{false};
+  bool io_error{false};
+  std::thread worker;
+
   ~LibertyGzState()
   {
+    if (worker.joinable()) {
+      {
+        std::lock_guard<std::mutex> lk(mu);
+        stop = true;
+      }
+      cv.notify_all();
+      worker.join();
+    }
     if (zs.state)
       inflateEnd(&zs);
   }
@@ -173,14 +197,71 @@ struct LibertyGzState
     return total;
   }
 
+  void producerLoop()
+  {
+    do {
+      {
+        std::unique_lock<std::mutex> lk(mu);
+        cv.wait(lk, [&] { return !slot_ready[write_idx] || stop; });
+        if (stop)
+          return;
+      }
+      const size_t n = inflateInto(slot_buf[write_idx].data(), kLibertyChunkSize);
+      {
+        std::lock_guard<std::mutex> lk(mu);
+        if (n > 0) {
+          slot_len[write_idx] = n;
+          slot_ready[write_idx] = true;
+          write_idx ^= 1;
+        }
+        if (gz_eof) {
+          io_error = gz_io_error;
+          done = true;
+        }
+      }
+      cv.notify_one();
+    } while (!gz_eof);
+  }
+
+  void ensureStarted()
+  {
+    if (!worker.joinable()) {
+      slot_buf[0].resize(kLibertyChunkSize + 1);
+      slot_buf[1].resize(kLibertyChunkSize + 1);
+      worker = std::thread(&LibertyGzState::producerLoop, this);
+    }
+  }
+
   void readChunk(std::vector<char> &dst, size_t &dst_end,
                  bool &out_eof, bool &out_err)
   {
-    if (dst.size() - dst_end - 1 < kLibertyChunkSize / 2)
-      dst.resize(dst_end + kLibertyChunkSize + 1);
-    dst_end += inflateInto(dst.data() + dst_end, dst.size() - dst_end - 1);
-    out_eof = gz_eof;
-    out_err = out_err || gz_io_error;
+    ensureStarted();
+    {
+      std::unique_lock<std::mutex> lk(mu);
+      cv.wait(lk, [&] { return slot_ready[read_idx] || done; });
+      if (!slot_ready[read_idx]) {
+        out_eof = true;
+        out_err = out_err || io_error;
+        return;
+      }
+    }
+    const size_t n = slot_len[read_idx];
+    if (dst_end == 0 && dst.size() == kLibertyChunkSize + 1) {
+      dst.swap(slot_buf[read_idx]);
+      dst_end = n;
+    }
+    else {
+      if (dst.size() < dst_end + n + 1)
+        dst.resize(dst_end + kLibertyChunkSize + 257);
+      std::memcpy(dst.data() + dst_end, slot_buf[read_idx].data(), n);
+      dst_end += n;
+    }
+    {
+      std::lock_guard<std::mutex> lk(mu);
+      slot_ready[read_idx] = false;
+      read_idx ^= 1;
+    }
+    cv.notify_one();
   }
 };
 
@@ -325,6 +406,8 @@ public:
     cb_ctx_(cb_ctx),
     on_filename_change_(on_filename_change)
   {
+    if (src_.gz && !src_.eof)
+      src_.gz->ensureStarted();
     nextToken();
   }
 
