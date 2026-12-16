@@ -4,12 +4,14 @@
 #include "LibertyBinaryReader.hh"
 
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string_view>
 #include <vector>
 
 #include "ContainerHelpers.hh"
 #include "Error.hh"
+#include "LibertyAst.hh"
 #include "LibertyBinaryCommon.hh"
 #include "LibertyParser.hh"
 #include "Report.hh"
@@ -31,6 +33,13 @@ corruptError(std::string_view filename, Report *report)
 {
   report->error(1900, "{} is not a valid binary liberty file.", filename);
 }
+
+struct BlibStringEntry
+{
+  AstStrSpan span;
+  LibertyKw kw;
+  bool skip;
+};
 
 struct ClassicValSeqDeleter
 {
@@ -114,12 +123,81 @@ struct ClassicBlibSink
   }
 };
 
+struct ArenaBlibSink
+{
+  using GroupId = uint32_t;
+  using Val = AstVal;
+  using ValList = AstStrSpan;
+  static constexpr GroupId kNoGroup = kAstNoIdx;
+
+  LibertyAstArena &arena;
+  LibertyAstVisitor *visitor;
+  const std::vector<BlibStringEntry> &entries;
+
+  bool shouldSkip(GroupId parent_id, uint32_t type_id) const noexcept
+  {
+    return parent_id != kAstNoIdx && entries[type_id].skip;
+  }
+  Val valString(uint32_t idx) const noexcept
+  {
+    const AstStrSpan sp = entries[idx].span;
+    return sp.len == 0 ? AstVal{0, 0, 0.0F, AstValKind::blib_f32}
+                       : AstVal{sp.off, sp.len, 0.0F, AstValKind::str};
+  }
+  Val valFloat(float f) const noexcept { return {0, 0, f, AstValKind::blib_f32}; }
+  Val valFloatSeq(const char *p, uint32_t count)
+  {
+    auto &fbuf = arena.floatBuf();
+    const uint32_t off = static_cast<uint32_t>(fbuf.size());
+    fbuf.resize(off + count);
+    std::memcpy(fbuf.data() + off, p, static_cast<size_t>(count) * sizeof(float));
+    return {off, count, 0.0F, AstValKind::f32_seq};
+  }
+  ValList beginVals(uint32_t) const noexcept
+  {
+    return {static_cast<uint32_t>(arena.vals().size()), 0};
+  }
+  void pushVal(ValList &list, Val v) { arena.pushVal(v); ++list.len; }
+  GroupId beginGroup(GroupId parent_id, uint32_t type_id, ValList params, int line)
+  {
+    const BlibStringEntry &e = entries[type_id];
+    const uint32_t gid = arena.beginGroup(e.kw, e.span, params.off, params.len, line);
+    if (parent_id == kAstNoIdx) {
+      arena.markLibraryHeader();
+      visitor->beginGroup(gid, parent_id);
+    }
+    return gid;
+  }
+  void endGroup(GroupId gid, GroupId parent_id)
+  {
+    if (parent_id != kAstNoIdx)
+      arena.attachChild(parent_id, gid);
+    if (parent_id == 0 || parent_id == kAstNoIdx)
+      visitor->endGroup(gid, parent_id);
+  }
+  void onSimpleAttr(GroupId gid, uint32_t nid, Val val, int line)
+  {
+    const BlibStringEntry &e = entries[nid];
+    arena.addSimpleAttr(gid, e.kw, e.span, val, line);
+  }
+  void onComplexAttr(GroupId gid, uint32_t nid, ValList vals, int line)
+  {
+    const BlibStringEntry &e = entries[nid];
+    arena.addComplexAttr(gid, e.kw, e.span, vals.off, vals.len, line);
+  }
+  void onVariable(uint32_t nid, float val, int line)
+  {
+    visitor->visitVariable(arena.str(entries[nid].span), val, line);
+  }
+};
+
 struct BlibDecoder
 {
   BinaryCursor cursor;
   std::string_view filename;
   Report *report;
   std::vector<std::string_view> strings;
+  size_t total_str_bytes{0};
   int group_depth{0};
   int last_line{0};
 
@@ -223,6 +301,7 @@ struct BlibDecoder
       if (slot.data() != nullptr)
         corrupt();
       slot = str;
+      total_str_bytes += len;
     }
   }
 
@@ -341,6 +420,37 @@ LibertyBinaryReader::read(const char *data,
   LibertyParser parser(filename_, visitor_, report_);
   BlibDecoder dec(data, size, filename_, report_);
   ClassicBlibSink sink{parser, dec.strings};
+  dec.decodeRoot(sink);
+}
+
+void
+LibertyBinaryReader::readIntoArena(const char *data,
+                                   size_t size,
+                                   std::string_view filename,
+                                   LibertyAstArena &arena,
+                                   LibertyAstVisitor *visitor,
+                                   Report *report)
+{
+  BlibDecoder dec(data, size, filename, report);
+  arena.clearAll();
+
+  // Pre-push unique string table once before markLibraryHeader() so cell
+  // decode does O(1) span lookup with zero copies and survives resetToLibrary().
+  if (dec.total_str_bytes > std::numeric_limits<uint32_t>::max())
+    dec.corrupt();
+  arena.reserveStrings(dec.total_str_bytes);
+
+  std::vector<BlibStringEntry> entries(dec.strings.size());
+  for (size_t i = 0; i < dec.strings.size(); ++i) {
+    const std::string_view s = dec.strings[i];
+    entries[i] = {
+      arena.pushString(s),
+      lookupLibertyKw(s),
+      visitor->shouldSkipGroup(s),
+    };
+  }
+
+  ArenaBlibSink sink{arena, visitor, entries};
   dec.decodeRoot(sink);
 }
 

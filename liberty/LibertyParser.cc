@@ -44,6 +44,7 @@
 #include "ContainerHelpers.hh"
 #include "Error.hh"
 #include "Format.hh"
+#include "LibertyAst.hh"
 #include "LibertyBinaryCommon.hh"
 #include "LibertyBinaryReader.hh"
 #include "LibertyFloatParse.hh"
@@ -1341,6 +1342,169 @@ struct GroupAstSink
   }
 };
 
+struct FlatAstNameTok
+{
+  LibertyKw kw{LibertyKw::unknown};
+  AstStrSpan span;
+  bool maybe_skip{false};
+};
+
+// Direct-to-flat-arena sink (zero heap allocs per cell, direct float tables).
+struct FlatAstSink
+{
+  using GroupId = uint32_t;
+  using NameTok = FlatAstNameTok;
+  using ValList = AstStrSpan;
+  static constexpr GroupId kNoGroup = kAstNoIdx;
+
+  LibertyAstArena &arena_;
+  LibertyAstVisitor *visitor_;
+  Report *report_;
+  std::string skip_name_buf_;
+  std::string expr_buf_;
+
+  FlatAstSink(LibertyAstArena &arena, LibertyAstVisitor *visitor,
+              Report *report) :
+    arena_(arena),
+    visitor_(visitor),
+    report_(report)
+  {
+    arena_.clearAll();
+  }
+
+  void onFilenameChange(std::string_view fn) { visitor_->setCurrentFilename(fn); }
+
+  NameTok captureName(std::string_view sv, bool allow_skip)
+  {
+    const LibertyKw kw = lookupLibertyKw(sv);
+    if (allow_skip && kw == LibertyKw::unknown && visitor_->shouldSkipGroup(sv)) {
+      skip_name_buf_.assign(sv);
+      return {kw, {}, true};
+    }
+    return {kw, arena_.pushString(sv), false};
+  }
+
+  bool shouldSkip(const NameTok &n) const noexcept { return n.maybe_skip; }
+
+  static TableFloatKind tableFloatKind(const NameTok &n) noexcept
+  {
+    if (n.kw == LibertyKw::index_1 || n.kw == LibertyKw::index_2)
+      return TableFloatKind::index;
+    if (n.kw == LibertyKw::values || n.kw == LibertyKw::index_3)
+      return TableFloatKind::table;
+    return TableFloatKind::none;
+  }
+
+  std::string_view nameAsSv(const NameTok &n) const noexcept
+  {
+    return n.maybe_skip ? std::string_view(skip_name_buf_) : arena_.str(n.span);
+  }
+
+  void appendVal(ValList &list, AstVal v)
+  {
+    if (list.len == 0)
+      list.off = static_cast<uint32_t>(arena_.vals().size());
+    arena_.pushVal(v);
+    ++list.len;
+  }
+
+  AstVal pushStrVal(std::string_view sv)
+  {
+    const AstStrSpan sp = arena_.pushString(sv);
+    return {sp.off, sp.len, 0.0F, AstValKind::str};
+  }
+
+  template <typename Parser>
+  AstVal parseAttrVal(Parser &p, TableFloatKind float_kind)
+  {
+    LibertyLexer &lex = p.lexer();
+    if (lex.tok() == LibertyTok::float_val) {
+      const float f = lex.tokFloat();
+      lex.nextToken();
+      if (!p.isExprCont())
+        return {0, 0, f, AstValKind::f32};
+      expr_buf_ = sta::format("{}", f);
+      p.appendExprTail(expr_buf_);
+      return pushStrVal(expr_buf_);
+    }
+    if (lex.tok() == LibertyTok::string || lex.tok() == LibertyTok::keyword) {
+      if (float_kind != TableFloatKind::none && lex.tok() == LibertyTok::string) {
+        const std::string_view raw = lex.tokSv();
+        auto &fbuf = arena_.floatBuf();
+        const uint32_t foff = static_cast<uint32_t>(fbuf.size());
+        const bool ok = appendFloatList(raw, fbuf);
+        if (ok) {
+          const uint32_t flen = static_cast<uint32_t>(fbuf.size()) - foff;
+          if (!lex.nextNonWsInBufferIsSafeTableDelim())
+            expr_buf_.assign(raw);
+          lex.nextToken();
+          if (!p.isExprCont())
+            return {foff, flen, 0.0F, AstValKind::f32_seq};
+          fbuf.resize(foff);
+          p.appendExprTail(expr_buf_);
+          return pushStrVal(expr_buf_);
+        }
+      }
+      const AstStrSpan sp = arena_.pushString(lex.tokSv());
+      lex.nextToken();
+      if (!p.isExprCont()) {
+        return sp.len == 0
+          ? AstVal{0, 0, 0.0F, AstValKind::blib_f32}
+          : AstVal{sp.off, sp.len, 0.0F, AstValKind::str};
+      }
+      expr_buf_.assign(arena_.str(sp));
+      p.appendExprTail(expr_buf_);
+      return pushStrVal(expr_buf_);
+    }
+    expr_buf_.clear();
+    p.appendExpr(expr_buf_);
+    return pushStrVal(expr_buf_);
+  }
+
+  GroupId beginGroup(GroupId parent_id, NameTok name, ValList params, int line)
+  {
+    const uint32_t gid = arena_.beginGroup(name.kw, name.span,
+                                           params.off, params.len, line);
+    if (parent_id == kAstNoIdx) {
+      arena_.markLibraryHeader();
+      visitor_->beginGroup(gid, parent_id);
+    }
+    return gid;
+  }
+
+  void endGroup(GroupId gid, GroupId parent_id)
+  {
+    if (parent_id != kAstNoIdx)
+      arena_.attachChild(parent_id, gid);
+    if (parent_id == 0 || parent_id == kAstNoIdx)
+      visitor_->endGroup(gid, parent_id);
+  }
+
+  void onSimpleAttr(GroupId parent_id, NameTok name, AstVal val, int line)
+  {
+    const AstStrSpan span = name.maybe_skip ? arena_.pushString(skip_name_buf_)
+                                            : name.span;
+    arena_.addSimpleAttr(parent_id, name.kw, span, val, line);
+  }
+
+  void onComplexAttr(GroupId parent_id, NameTok name, ValList vals, int line,
+                     std::string_view filename)
+  {
+    if (name.kw == LibertyKw::unknown && arena_.str(name.span) == "define") {
+      if (vals.len != 3)
+        warnDefineArgCount(report_, filename, line);
+    }
+    else
+      arena_.addComplexAttr(parent_id, name.kw, name.span,
+                            vals.off, vals.len, line);
+  }
+
+  void onVariable(std::string_view var, float val, int line)
+  {
+    visitor_->visitVariable(var, val, line);
+  }
+};
+
 template <typename OnBinary, typename OnText>
 void
 parseLibertyDispatch(std::string_view filename,
@@ -1375,6 +1539,24 @@ parseLibertyFile(std::string_view filename,
       LibertyParser reader(filename, library_visitor, report);
       LibertyRdParser<GroupAstSink> parser(
         std::move(src), filename, GroupAstSink{&reader}, report);
+      parser.parse();
+    });
+}
+
+void
+parseLibertyFileFlat(std::string_view filename,
+                     LibertyAstArena &arena,
+                     LibertyAstVisitor *visitor,
+                     Report *report)
+{
+  parseLibertyDispatch(
+    filename,
+    [&](const char *data, size_t size) {
+      LibertyBinaryReader::readIntoArena(data, size, filename, arena, visitor, report);
+    },
+    [&](LibertyByteSource &&src) {
+      LibertyRdParser<FlatAstSink> parser(
+        std::move(src), filename, FlatAstSink(arena, visitor, report), report);
       parser.parse();
     });
 }

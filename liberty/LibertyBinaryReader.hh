@@ -11,6 +11,8 @@
 
 namespace sta {
 
+class LibertyAstArena;
+class LibertyAstVisitor;
 class LibertyGroupVisitor;
 class Report;
 
@@ -76,6 +78,12 @@ public:
   ~LibertyBinaryReader() = default;
 
   void read(const char *data, size_t size);
+  static void readIntoArena(const char *data,
+                            size_t size,
+                            std::string_view filename,
+                            LibertyAstArena &arena,
+                            LibertyAstVisitor *visitor,
+                            Report *report);
   static uint64_t readHeader(BinaryCursor &cursor,
                              LibertyBinaryHeader &header,
                              std::string_view filename,

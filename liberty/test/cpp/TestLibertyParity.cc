@@ -50,6 +50,7 @@
 #include "TimingRole.hh"
 #include "Transition.hh"
 #include "Wireload.hh"
+#include "liberty/LibertyAst.hh"
 #include "liberty/LibertyBinaryWriter.hh"
 #include "liberty/LibertyFloatParse.hh"
 #include "liberty/LibertyParser.hh"
@@ -1416,7 +1417,6 @@ TEST_F(LibertyParityTest, FifoStreamingAndConcatGzip)
   EXPECT_NE(lib->findLibertyCell("CONCAT_BOUNDARY"), nullptr);
 }
 
-
 TEST(LibertyFloatParseTest, BitExactnessAgainstStrtof)
 {
   auto bits = [](float f) { return std::bit_cast<uint32_t>(f); };
@@ -1493,7 +1493,6 @@ TEST(LibertyFloatParseTest, BitExactnessAgainstStrtof)
   EXPECT_EQ(out.size(), 4u);
 }
 
-
 TEST_F(LibertyParityTest, ThreadedGzipMultiChunkParity)
 {
   std::string body;
@@ -1522,5 +1521,130 @@ TEST_F(LibertyParityTest, ThreadedGzipMultiChunkParity)
   EXPECT_THROW(loadLib(writeTempGzip(bad_lib, "_th_bad_syn.lib.gz").path()), Exception);
 }
 
+TEST(LibertyAstArenaTest, BasicInsertionLookupAndReset)
+{
+  EXPECT_EQ(lookupLibertyKw("library"), LibertyKw::library);
+  EXPECT_EQ(lookupLibertyKw("cell_rise"), LibertyKw::cell_rise);
+  EXPECT_EQ(lookupLibertyKw("values"), LibertyKw::values);
+  EXPECT_EQ(lookupLibertyKw("nonexistent_kw"), LibertyKw::unknown);
+  EXPECT_EQ(lookupLibertyKw(""), LibertyKw::unknown);
+
+  LibertyAstArena arena;
+  auto pushStrVal = [&](std::string_view s) {
+    AstStrSpan sp = arena.pushString(s);
+    uint32_t off = static_cast<uint32_t>(arena.vals().size());
+    arena.pushVal({sp.off, sp.len, 0.0F, AstValKind::str});
+    return off;
+  };
+  uint32_t root_id = arena.beginGroup(
+    LibertyKw::library, arena.pushString("library"), pushStrVal("test_lib"), 1, 1);
+  arena.markLibraryHeader();
+
+  uint32_t cell_id = arena.beginGroup(
+    LibertyKw::cell, arena.pushString("cell"), pushStrVal("INV_X1"), 1, 10);
+  arena.addSimpleAttr(cell_id, LibertyKw::unknown, arena.pushString("area"),
+                      {0, 0, 2.5F, AstValKind::f32}, 11);
+  arena.addSimpleAttr(cell_id, LibertyKw::unknown, arena.pushString("area"),
+                      {0, 0, 3.25F, AstValKind::f32}, 12);
+  arena.floatBuf().insert(arena.floatBuf().end(), {0.1F, 0.2F});
+  uint32_t v_off = static_cast<uint32_t>(arena.vals().size());
+  arena.pushVal({0, 2, 0.0F, AstValKind::f32_seq});
+  arena.addComplexAttr(cell_id, LibertyKw::values, arena.pushString("values"), v_off, 1, 13);
+  arena.attachChild(root_id, cell_id);
+
+  AstGroupRef root = arena.groupRef(root_id);
+  EXPECT_EQ(root->firstParam(), "test_lib");
+  EXPECT_TRUE(root->oneGroupOnly());
+  AstGroupRef cell = root->findSubgroup(LibertyKw::cell);
+  ASSERT_TRUE(static_cast<bool>(cell));
+  EXPECT_EQ(cell->firstParam(), "INV_X1");
+  EXPECT_EQ(cell->findAttrFloat("area"), std::optional<float>(3.25F));
+  AstComplexAttrRef vals = cell->findComplexAttr(LibertyKw::values);
+  ASSERT_TRUE(static_cast<bool>(vals) && vals->values().size() == 1u);
+  EXPECT_TRUE(vals->values()[0]->isFloatSeq());
+  EXPECT_EQ(vals->values()[0]->floatSeq().size(), 2u);
+
+  arena.resetToLibrary();
+  EXPECT_EQ(arena.groupRef(root_id)->firstParam(), "test_lib");
+  EXPECT_TRUE(arena.groupRef(root_id)->empty());
+  EXPECT_TRUE(arena.simples().empty() && arena.complexes().empty()
+              && arena.floatBuf().empty());
+}
+
+TEST_F(LibertyParityTest, FlatParserTextAndBlibParity)
+{
+  class FlatDigestVisitor : public LibertyAstVisitor
+  {
+  public:
+    explicit FlatDigestVisitor(LibertyAstArena &arena) : arena_(arena) {}
+    bool shouldSkipGroup(std::string_view type) const override
+    {
+      return type.starts_with("ecsm_") || type.starts_with("ccsn_");
+    }
+    void beginGroup(uint32_t gid, uint32_t pid) override
+    {
+      if (pid == kAstNoIdx)
+        root_name = std::string(arena_.groupRef(gid)->firstParam());
+    }
+    void endGroup(uint32_t gid, uint32_t pid) override
+    {
+      AstGroupRef g = arena_.groupRef(gid);
+      if (pid == 0 && g->kw() == LibertyKw::cell) {
+        ++cell_count;
+        walkCell(g);
+        arena_.resetToLibrary();
+      }
+    }
+    void visitVariable(std::string_view name, float value, int) override
+    {
+      vars.emplace_back(std::string(name), value);
+    }
+
+    std::string root_name;
+    size_t cell_count{0}, float_count{0}, skipped_seen{0};
+    ParityDigest64 float_digest;
+    std::vector<std::pair<std::string, float>> vars;
+
+  private:
+    void walkCell(AstGroupRef g)
+    {
+      if (shouldSkipGroup(g->type()))
+        ++skipped_seen;
+      if (g->kw() == LibertyKw::cell_rise) {
+        if (AstComplexAttrRef vals = g->findComplexAttr(LibertyKw::values)) {
+          for (AstValRef v : vals->values()) {
+            if (v->isFloatSeq()) {
+              for (float f : v->floatSeq()) { float_digest.feed(f); ++float_count; }
+            }
+          }
+        }
+      }
+      for (AstGroupRef sub : g->subgroups())
+        walkCell(sub);
+    }
+    LibertyAstArena &arena_;
+  };
+
+  ParityTempFile text_f = writeTempFile(comprehensiveLib(), "_flat_text.lib");
+  ParityTempFile blib_f = writeTempBlib(text_f.path(), "_flat_bin.blib");
+  LibertyAstArena text_arena, blib_arena;
+  FlatDigestVisitor tv(text_arena), bv(blib_arena);
+  parseLibertyFileFlat(text_f.path(), text_arena, &tv, sta_->report());
+  parseLibertyFileFlat(blib_f.path(), blib_arena, &bv, sta_->report());
+
+  EXPECT_EQ(tv.root_name, "parity_comprehensive");
+  EXPECT_EQ(bv.root_name, "parity_comprehensive");
+  EXPECT_EQ(tv.cell_count, 3u);
+  EXPECT_EQ(bv.cell_count, 3u);
+  EXPECT_EQ(tv.skipped_seen, 0u);
+  EXPECT_EQ(bv.skipped_seen, 0u);
+  EXPECT_EQ(tv.float_count, 8u);
+  EXPECT_EQ(bv.float_count, 8u);
+  EXPECT_EQ(tv.float_digest.value(), bv.float_digest.value());
+  EXPECT_EQ(tv.vars, bv.vars);
+  ASSERT_EQ(tv.vars.size(), 1u);
+  EXPECT_EQ(tv.vars[0].first, "my_wl_var");
+  EXPECT_FLOAT_EQ(tv.vars[0].second, 0.05F);
+}
 
 } // namespace sta
