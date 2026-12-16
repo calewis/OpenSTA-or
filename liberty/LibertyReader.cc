@@ -563,7 +563,7 @@ LibertyReader::readTableTemplates(AstGroupRef library_group)
       scaleFloats(axis_values,
                   tableVariableUnit(axis_var, library_->units())->scale());
     }
-    return std::make_shared<TableAxis>(axis_var, std::move(axis_values));
+    return internTableAxis(axis_var, axis_values);
   };
 
   for (AstGroupRef group : library_group->subgroups()) {
@@ -583,6 +583,22 @@ LibertyReader::readTableTemplates(AstGroupRef library_group)
     if (TableAxisPtr axis = readAxis(group, "variable_3", "index_3"))
       tbl_template->setAxis3(std::move(axis));
   }
+}
+
+TableAxisPtr
+LibertyReader::internTableAxis(TableAxisVariable var,
+                               const FloatSeq &values)
+{
+  // CCS vector time axes (index_3) are unique per waveform; skip interning.
+  if (var == TableAxisVariable::time)
+    return std::make_shared<TableAxis>(var, FloatSeq(values));
+  TableAxisInternKey key{var, values.data(), values.size()};
+  if (auto it = axis_intern_map_.find(key); it != axis_intern_map_.end())
+    return it->second;
+  TableAxisPtr axis = std::make_shared<TableAxis>(var, FloatSeq(values));
+  axis_intern_map_.emplace(
+    TableAxisInternKey{var, axis->values().data(), axis->size()}, axis);
+  return axis;
 }
 
 void
@@ -2528,7 +2544,7 @@ LibertyReader::readOutputWaveformsGroup(AstGroupRef current_group,
   auto internSortedAxis = [&](TableAxisVariable var, FloatSeq &vals) {
     std::sort(vals.begin(), vals.end());
     vals.erase(std::unique(vals.begin(), vals.end()), vals.end());
-    return std::make_shared<TableAxis>(var, FloatSeq(vals));
+    return internTableAxis(var, vals);
   };
   TableAxisPtr slew_axis =
     internSortedAxis(TableAxisVariable::input_net_transition, slew_values);
@@ -2723,10 +2739,53 @@ LibertyReader::makeTableAxisFromAttr(AstComplexAttrRef index_attr,
     return template_axis;
   const TableAxisVariable axis_var = template_axis->variable();
   const float scale = tableVariableUnit(axis_var, library_->units())->scale();
-  axis_values_buf_.clear();
-  if (readIndexValues(index_attr, scale, axis_values_buf_))
-    return std::make_shared<TableAxis>(axis_var, FloatSeq(axis_values_buf_));
-  return template_axis;
+  const AstValRange vals = index_attr->values();
+  const std::span<const float> raw =
+    (vals.size() == 1 && vals[0]->isFloatSeq())
+      ? vals[0]->floatSeq()
+      : std::span<const float>{};
+  if (raw.empty() || raw.size() > 16) {
+    axis_values_buf_.clear();
+    if (readIndexValues(index_attr, scale, axis_values_buf_))
+      return internTableAxis(axis_var, axis_values_buf_);
+    return template_axis;
+  }
+
+  auto promote = [&](size_t pos) noexcept -> uint8_t {
+    const uint8_t slot = axis_mru_order_[pos];
+    for (size_t j = pos; j > 0; --j)
+      axis_mru_order_[j] = axis_mru_order_[j - 1];
+    axis_mru_order_[0] = slot;
+    return slot;
+  };
+  const uint8_t len = static_cast<uint8_t>(raw.size());
+  const size_t bytes = raw.size_bytes();
+  const uint32_t scale_bits = std::bit_cast<uint32_t>(scale);
+  for (size_t pos = 0; pos < kAxisMruSize; ++pos) {
+    const AxisMruEntry &e = axis_mru_[axis_mru_order_[pos]];
+    if (e.len == len && e.var == axis_var && e.scale_bits == scale_bits
+        && std::memcmp(e.raw_vals, raw.data(), bytes) == 0) {
+      if (pos > 0)
+        promote(pos);
+      return e.axis;
+    }
+  }
+
+  const bool strictly_increasing = checkAxisIncreasing(
+    index_attr, raw.data(), raw.size(), report_, filename_);
+  axis_values_buf_.assign(raw.begin(), raw.end());
+  scaleFloats(axis_values_buf_, scale, 0);
+  TableAxisPtr axis = internTableAxis(axis_var, axis_values_buf_);
+  // Only cache valid axes so repeated non-increasing axes still warn.
+  if (strictly_increasing) {
+    AxisMruEntry &e = axis_mru_[promote(kAxisMruSize - 1)];
+    e.var = axis_var;
+    e.scale_bits = scale_bits;
+    e.len = len;
+    std::memcpy(e.raw_vals, raw.data(), bytes);
+    e.axis = axis;
+  }
+  return axis;
 }
 
 ////////////////////////////////////////////////////////////////

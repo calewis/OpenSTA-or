@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <bit>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -59,6 +60,42 @@ struct CcsWaveformEntry
   float ref_time;
   uint32_t offset;
   uint32_t length;
+};
+
+struct TableAxisInternKey
+{
+  TableAxisVariable var;
+  const float *data;
+  size_t size;
+
+  bool operator==(const TableAxisInternKey &other) const noexcept
+  {
+    return var == other.var && size == other.size
+      && (size == 0
+          || std::memcmp(data, other.data, size * sizeof(float)) == 0);
+  }
+};
+
+struct TableAxisInternKeyHash
+{
+  size_t operator()(const TableAxisInternKey &k) const noexcept
+  {
+    uint64_t h = 14695981039346656037ULL;
+    h = (h ^ static_cast<uint64_t>(k.var)) * 1099511628211ULL;
+    h = (h ^ k.size) * 1099511628211ULL;
+    for (size_t i = 0; i < k.size; ++i)
+      h = (h ^ std::bit_cast<uint32_t>(k.data[i])) * 1099511628211ULL;
+    return static_cast<size_t>(h);
+  }
+};
+
+struct AxisMruEntry
+{
+  TableAxisVariable var{TableAxisVariable::unknown};
+  uint32_t scale_bits{0};
+  uint8_t len{0};
+  float raw_vals[16]{};
+  TableAxisPtr axis;
 };
 
 class LibertyReader : public LibertyAstVisitor
@@ -204,6 +241,8 @@ protected:
                        FloatSeq &values);
   TableAxisPtr makeTableAxisFromAttr(AstComplexAttrRef index_attr,
                                      const TableAxisPtr &template_axis);
+  TableAxisPtr internTableAxis(TableAxisVariable var,
+                               const FloatSeq &values);
   void appendFloatTable(AstComplexAttrRef attr,
                         AstGroupRef table_group,
                         size_t rows,
@@ -265,6 +304,11 @@ protected:
   LibertyAstArena arena_;
   // Per-cell cache of parsed "when" expressions (keys point into arena_).
   std::unordered_map<std::string_view, FuncExpr*> when_cache_;
+  static constexpr size_t kAxisMruSize = 4;
+  std::unordered_map<TableAxisInternKey, TableAxisPtr, TableAxisInternKeyHash>
+    axis_intern_map_;
+  AxisMruEntry axis_mru_[kAxisMruSize];
+  uint8_t axis_mru_order_[kAxisMruSize]{0, 1, 2, 3};
 
   FloatSeq axis_values_buf_;
   FloatSeq ccs_idx1_buf_;

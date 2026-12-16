@@ -1349,6 +1349,12 @@ struct FlatAstNameTok
   bool maybe_skip{false};
 };
 
+struct FlatAstIndexCacheSlot
+{
+  std::string raw;
+  std::vector<float> vals;
+};
+
 // Direct-to-flat-arena sink (zero heap allocs per cell, direct float tables).
 struct FlatAstSink
 {
@@ -1362,6 +1368,9 @@ struct FlatAstSink
   Report *report_;
   std::string skip_name_buf_;
   std::string expr_buf_;
+  FlatAstIndexCacheSlot index_cache_[4];
+  uint8_t index_order_[4]{0, 1, 2, 3};
+  size_t index_cache_count_{0};
 
   FlatAstSink(LibertyAstArena &arena, LibertyAstVisitor *visitor,
               Report *report) :
@@ -1400,6 +1409,36 @@ struct FlatAstSink
     return n.maybe_skip ? std::string_view(skip_name_buf_) : arena_.str(n.span);
   }
 
+  bool appendIndexFloatList(std::string_view raw, std::vector<float> &fbuf)
+  {
+    auto promote = [&](size_t pos) noexcept -> uint8_t {
+      const uint8_t slot = index_order_[pos];
+      for (size_t j = pos; j > 0; --j)
+        index_order_[j] = index_order_[j - 1];
+      index_order_[0] = slot;
+      return slot;
+    };
+    for (size_t pos = 0; pos < index_cache_count_; ++pos) {
+      const FlatAstIndexCacheSlot &e = index_cache_[index_order_[pos]];
+      if (e.raw == raw) {
+        if (pos > 0)
+          promote(pos);
+        fbuf.insert(fbuf.end(), e.vals.data(), e.vals.data() + e.vals.size());
+        return true;
+      }
+    }
+    const size_t foff = fbuf.size();
+    if (!appendFloatList(raw, fbuf))
+      return false;
+    if (raw.size() <= 4096) {
+      const size_t pos = index_cache_count_ < 4 ? index_cache_count_++ : 3;
+      FlatAstIndexCacheSlot &e = index_cache_[promote(pos)];
+      e.raw.assign(raw);
+      e.vals.assign(fbuf.data() + foff, fbuf.data() + fbuf.size());
+    }
+    return true;
+  }
+
   void appendVal(ValList &list, AstVal v)
   {
     if (list.len == 0)
@@ -1432,7 +1471,9 @@ struct FlatAstSink
         const std::string_view raw = lex.tokSv();
         auto &fbuf = arena_.floatBuf();
         const uint32_t foff = static_cast<uint32_t>(fbuf.size());
-        const bool ok = appendFloatList(raw, fbuf);
+        const bool ok = float_kind == TableFloatKind::index
+          ? appendIndexFloatList(raw, fbuf)
+          : appendFloatList(raw, fbuf);
         if (ok) {
           const uint32_t flen = static_cast<uint32_t>(fbuf.size()) - foff;
           if (!lex.nextNonWsInBufferIsSafeTableDelim())
