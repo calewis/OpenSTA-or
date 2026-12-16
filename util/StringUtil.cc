@@ -30,7 +30,6 @@
 #include <charconv>
 #include <cstdlib>
 #include <system_error>
-#include <version>
 
 namespace sta {
 
@@ -55,53 +54,46 @@ isDigits(std::string_view str)
 }
 
 // Wrapper for the absurdly named std::from_chars.
-std::pair<float, bool>
-stringFloat(const std::string &str)
+template <typename Float>
+static std::pair<Float, bool>
+stringFloatImpl(std::string_view str)
 {
-  float value;
-  // OsX 15.xx and earlier clang do not support std::from_chars.
-#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
-  auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), value);
-  if (ec == std::errc()
-      && *ptr == '\0')
-    return {value, true};
-  else
-    return {0.0, false};
-#else
-  char *ptr;
-  errno = 0;
-  value = strtof(str.data(), &ptr);
-  if (errno != 0 || *ptr != '\0')
-    return {0.0, false};
-  else
-    return {value, true};
-#endif
+  if constexpr (requires(const char *p, Float &v) { std::from_chars(p, p, v); }) {
+    Float value = 0;
+    const char *end = str.data() + str.size();
+    const auto [ptr, ec] = std::from_chars(str.data(), end, value);
+    if (ec == std::errc() && ptr == end)
+      return {value, true};
+  }
+  else if (!str.empty()) {
+    // macOS 15.xx and earlier clang lack float std::from_chars.
+    const std::string tmp(str);
+    char *ptr = nullptr;
+    errno = 0;
+    const Float value = strtof(tmp.c_str(), &ptr);
+    if (errno == 0 && ptr == tmp.c_str() + tmp.size())
+      return {value, true};
+  }
+  return {Float(0), false};
+}
+
+std::pair<float, bool>
+stringFloat(std::string_view str)
+{
+  return stringFloatImpl<float>(str);
 }
 
 std::pair<int64_t, bool>
-stringLong(const std::string &str,
+stringLong(std::string_view str,
            int base)
 {
-  int64_t value;
-#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
-  auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), value, base);
-
-  // Check for success and that we consumed the entire string
-  if (ec == std::errc() && ptr == str.data() + str.size())
+  int64_t value = 0;
+  const char *end = str.data() + str.size();
+  auto [ptr, ec] = std::from_chars(str.data(), end, value, base);
+  if (ec == std::errc() && ptr == end)
     return {value, true};
   else
     return {0LL, false};
-#else
-  char *ptr;
-  errno = 0;
-  // strtoll handles "long long" specifically
-  value = std::strtoll(str.data(), &ptr, base);
-
-  if (errno == ERANGE || *ptr != '\0' || ptr == str.data())
-    return {0LL, false};
-  else
-    return {value, true};
-#endif
 }
 
 void
@@ -124,19 +116,16 @@ trim(std::string &str)
 }
 
 StringSeq
-parseTokens(const std::string &text,
+parseTokens(std::string_view text,
             std::string_view delims)
 {
   StringSeq tokens;
-  auto start = text.find_first_not_of(delims);
-  auto end = text.find_first_of(delims, start);
-  while (end != std::string::npos) {
-    tokens.push_back(text.substr(start, end - start));
+  size_t start = text.find_first_not_of(delims);
+  while (start != std::string_view::npos) {
+    size_t end = std::min(text.find_first_of(delims, start), text.size());
+    tokens.emplace_back(text.substr(start, end - start));
     start = text.find_first_not_of(delims, end);
-    end = text.find_first_of(delims, start);
   }
-  if (start != std::string::npos)
-    tokens.push_back(text.substr(start));
   return tokens;
 }
 

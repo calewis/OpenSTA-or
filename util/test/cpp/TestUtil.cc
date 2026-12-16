@@ -2808,4 +2808,36 @@ TEST(GzStreamTest, WriteAndReadGz)
   std::remove(tmpfile);
 }
 
+TEST(StringUtilTest, StringViewNonNullTerminatedSlices)
+{
+  std::string buf = "1.25extra";
+  auto [fval, fok] = stringFloat(std::string_view(buf).substr(0, 4));
+  EXPECT_TRUE(fok);
+  EXPECT_FLOAT_EQ(fval, 1.25f);
+
+  auto [fbad, fbad_ok] = stringFloat(std::string_view(buf).substr(0, 5));
+  EXPECT_FALSE(fbad_ok);
+  EXPECT_FLOAT_EQ(fbad, 0.0f);
+
+  auto [fempty, fempty_ok] = stringFloat(std::string_view(""));
+  EXPECT_FALSE(fempty_ok);
+  EXPECT_FLOAT_EQ(fempty, 0.0f);
+
+  std::string ibuf = "-4299";
+  auto [ival, iok] = stringLong(std::string_view(ibuf).substr(0, 3));
+  EXPECT_TRUE(iok);
+  EXPECT_EQ(ival, -42);
+
+  auto [ibad, ibad_ok] = stringLong(std::string_view("12x").substr(0, 3));
+  EXPECT_FALSE(ibad_ok);
+  EXPECT_EQ(ibad, 0);
+
+  std::string tbuf = "  alpha, beta,gamma  EXTRA";
+  StringSeq toks = parseTokens(std::string_view(tbuf).substr(0, 21), " ,");
+  ASSERT_EQ(toks.size(), 3u);
+  EXPECT_EQ(toks[0], "alpha");
+  EXPECT_EQ(toks[1], "beta");
+  EXPECT_EQ(toks[2], "gamma");
+}
+
 } // namespace sta

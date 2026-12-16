@@ -91,9 +91,9 @@ stringEqual(std::string_view s1,
 }
 
 std::pair<float, bool>
-stringFloat(const std::string &str);
+stringFloat(std::string_view str);
 std::pair<int64_t, bool>
-stringLong(const std::string &str,
+stringLong(std::string_view str,
            int base = 10);
 
 bool
@@ -118,7 +118,7 @@ trim(std::string &str);
 
 // Parse text into delimiter separated tokens and skip whitepace.
 StringSeq
-parseTokens(const std::string &text,
+parseTokens(std::string_view text,
             std::string_view delims = " \t");
 
 } // namespace sta
