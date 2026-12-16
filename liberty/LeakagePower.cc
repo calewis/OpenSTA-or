@@ -51,7 +51,7 @@ LeakagePower::LeakagePower(LeakagePower &&other) noexcept
 
 LeakagePower::~LeakagePower()
 {
-  delete when_;
+  FuncExpr::destroy(when_);
 }
 
 } // namespace sta

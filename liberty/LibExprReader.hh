@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <deque>
 #include <string_view>
 
 namespace sta {
@@ -38,6 +39,7 @@ parseFuncExpr(std::string_view func,
               std::string_view filename,
               int line,
               std::string_view attr_name,
-              Report *report);
+              Report *report,
+              std::deque<FuncExpr> &pool);
 
 } // namespace sta

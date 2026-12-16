@@ -125,6 +125,7 @@ public:
                       TimingModel *model);
   float ocvArcDepth() const { return ocv_arc_depth_; }
   void setOcvArcDepth(float depth);
+  void setOwnsModels(bool owns_models) { owns_models_ = owns_models; }
 
 protected:
   TimingType timing_type_;
@@ -136,6 +137,7 @@ protected:
   std::string mode_name_;
   std::string mode_value_;
   float ocv_arc_depth_;
+  bool owns_models_{true};
   TimingModel *models_[RiseFall::index_count];
   TimingModel *retain_models_[RiseFall::index_count];
 };
@@ -182,6 +184,7 @@ public:
   // other conditional timing arcs between the same pins.
   bool isCondDefault() const { return is_cond_default_; }
   void setIsCondDefault(bool is_default);
+  bool isPooled() const { return pooled_; }
   const FuncExpr *when() const { return attrs_->cond(); }
   // SDF IOPATHs match sdfCond.
   // sdfCond (IOPATH) reuses sdfCondStart (timing check) variable.
@@ -232,6 +235,7 @@ protected:
   TimingArcAttrsPtr attrs_;
   TimingArcSeq arcs_;
   bool is_cond_default_;
+  bool pooled_{false};
   size_t index_;
   TimingArc *from_arc1_[RiseFall::index_count];
   TimingArc *from_arc2_[RiseFall::index_count];

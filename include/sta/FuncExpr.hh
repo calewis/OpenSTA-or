@@ -46,8 +46,14 @@ public:
   FuncExpr(Op op,
            FuncExpr *left,
            FuncExpr *right,
-           LibertyPort *port);
+           LibertyPort *port,
+           bool pooled = false);
   ~FuncExpr();
+  static void destroy(FuncExpr *expr)
+  {
+    if (expr && !expr->pooled_)
+      delete expr;
+  }
   void shallowDelete();
   static FuncExpr *makePort(LibertyPort *port);
   static FuncExpr *makeNot(FuncExpr *expr);
@@ -96,6 +102,7 @@ private:
                         char op) const;
 
   Op op_;
+  bool pooled_{false};
   FuncExpr *left_;
   FuncExpr *right_;
   LibertyPort *port_;

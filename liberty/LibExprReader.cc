@@ -25,7 +25,7 @@
 #include "LibExprReader.hh"
 
 #include <cstdlib>
-#include <memory>
+#include <deque>
 #include <string_view>
 #include <utility>
 
@@ -52,8 +52,6 @@ isPortCont(unsigned char c) noexcept
     || c == '.' || c == '[' || c == ']';
 }
 
-using LibExprPtr = std::unique_ptr<FuncExpr>;
-
 struct LibExprParser
 {
   // Raw ASCII byte values represent themselves; sentinels sit outside [0, 255].
@@ -73,12 +71,12 @@ struct LibExprParser
     }
   }
 
-  LibExprPtr makeNode(FuncExpr::Op op,
-                      FuncExpr *left = nullptr,
-                      FuncExpr *right = nullptr,
-                      LibertyPort *port = nullptr)
+  FuncExpr *makeNode(FuncExpr::Op op,
+                     FuncExpr *left = nullptr,
+                     FuncExpr *right = nullptr,
+                     LibertyPort *port = nullptr)
   {
-    return LibExprPtr(new FuncExpr(op, left, right, port));
+    return &pool_.emplace_back(op, left, right, port, true);
   }
 
   [[noreturn]] void syntaxError() const
@@ -131,35 +129,35 @@ struct LibExprParser
 
   // Precedence-climbing parser (lowest to highest):
   //   1: + |   2: * &   3: ^   4: implicit AND   5: !term / term'   6: terminal
-  LibExprPtr parseExpr(int min_prec = 1)
+  FuncExpr *parseExpr(int min_prec = 1)
   {
-    LibExprPtr lhs = parseTerminalExpr();
+    FuncExpr *lhs = parseTerminalExpr();
     for (auto bin = binaryOp(tok_); bin.first >= min_prec; bin = binaryOp(tok_)) {
       if (bin.first < 4)
         advance();
-      LibExprPtr rhs = parseExpr(bin.first + 1);
-      lhs = (lhs && rhs) ? makeNode(bin.second, lhs.release(), rhs.release()) : nullptr;
+      FuncExpr *rhs = parseExpr(bin.first + 1);
+      lhs = (lhs && rhs) ? makeNode(bin.second, lhs, rhs) : nullptr;
     }
     return lhs;
   }
 
-  LibExprPtr parseTerminalExpr()
+  FuncExpr *parseTerminalExpr()
   {
     bool neg = (tok_ == '!');
     if (neg)
       advance();
-    LibExprPtr term = parseTerminal();
+    FuncExpr *term = parseTerminal();
     if (!neg && tok_ == '\'') {
       advance();
       neg = true;
     }
-    return (neg && term) ? makeNode(FuncExpr::Op::not_, term.release()) : std::move(term);
+    return (neg && term) ? makeNode(FuncExpr::Op::not_, term) : term;
   }
 
-  LibExprPtr parseTerminal()
+  FuncExpr *parseTerminal()
   {
     if (tok_ == kPort) {
-      std::string_view port_name = tok_text_;
+      const std::string_view port_name = tok_text_;
       advance();
       if (LibertyPort *port = libertyReaderFindPort(cell_, port_name))
         return makeNode(FuncExpr::Op::port, nullptr, nullptr, port);
@@ -168,13 +166,13 @@ struct LibExprParser
       return nullptr;
     }
     if (tok_ == '0' || tok_ == '1') {
-      FuncExpr::Op op = (tok_ == '1') ? FuncExpr::Op::one : FuncExpr::Op::zero;
+      const auto op = (tok_ == '1') ? FuncExpr::Op::one : FuncExpr::Op::zero;
       advance();
       return makeNode(op);
     }
     if (tok_ == '(') {
       advance();
-      LibExprPtr inner = parseExpr();
+      FuncExpr *inner = parseExpr();
       if (tok_ != ')')
         syntaxError();
       advance();
@@ -188,12 +186,12 @@ struct LibExprParser
     if (p_ == end_)
       return nullptr;
     advance();
-    LibExprPtr expr = parseExpr();
+    FuncExpr *expr = parseExpr();
     if (tok_ == ';')
       advance();
     if (tok_ != kEof)
       syntaxError();
-    return expr.release();
+    return expr;
   }
 
   const char *p_;
@@ -203,6 +201,7 @@ struct LibExprParser
   std::string_view filename_;
   int line_;
   std::string_view attr_name_;
+  std::deque<FuncExpr> &pool_;
   int tok_{kEof};
   std::string_view tok_text_{};
 };
@@ -213,10 +212,11 @@ parseFuncExpr(std::string_view func,
               std::string_view filename,
               int line,
               std::string_view attr_name,
-              Report *report)
+              Report *report,
+              std::deque<FuncExpr> &pool)
 {
   LibExprParser parser{func.data(), func.data() + func.size(),
-                       cell, report, filename, line, attr_name};
+                       cell, report, filename, line, attr_name, pool};
   return parser.parse();
 }
 

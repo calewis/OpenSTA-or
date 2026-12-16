@@ -77,11 +77,13 @@ TimingArcAttrs::TimingArcAttrs(TimingSense sense) :
 
 TimingArcAttrs::~TimingArcAttrs()
 {
-  delete cond_;
-  delete models_[RiseFall::riseIndex()];
-  delete models_[RiseFall::fallIndex()];
-  delete retain_models_[RiseFall::riseIndex()];
-  delete retain_models_[RiseFall::fallIndex()];
+  FuncExpr::destroy(cond_);
+  if (owns_models_) {
+    delete models_[RiseFall::riseIndex()];
+    delete models_[RiseFall::fallIndex()];
+    delete retain_models_[RiseFall::riseIndex()];
+    delete retain_models_[RiseFall::fallIndex()];
+  }
 }
 
 void
@@ -240,7 +242,8 @@ TimingArcSet::to_string() const
 
 TimingArcSet::~TimingArcSet()
 {
-  deleteContents(arcs_);
+  if (!pooled_)
+    deleteContents(arcs_);
 }
 
 bool
@@ -301,7 +304,8 @@ TimingArcSet::deleteTimingArc(TimingArc *arc)
   }
   else if (from_arc2_[from_rf_index] == arc)
     from_arc2_[from_rf_index] = nullptr;
-  delete arc;
+  if (!pooled_)
+    delete arc;
 }
 
 TimingArc *

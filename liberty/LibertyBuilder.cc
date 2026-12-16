@@ -723,7 +723,7 @@ LibertyBuilder::makeTimingArc(TimingArcSet *set,
                               const RiseFall *to_rf,
                               TimingModel *model)
 {
-  return new TimingArc(set, from_rf->asTransition(),
+  return makeTimingArc(set, from_rf->asTransition(),
                        to_rf->asTransition(), model);
 }
 
@@ -733,7 +733,10 @@ LibertyBuilder::makeTimingArc(TimingArcSet *set,
                               const Transition *to_rf,
                               TimingModel *model)
 {
-  return new TimingArc(set, from_rf, to_rf, model);
+  LibertyPort *port = set->from() ? set->from() : set->to();
+  return set->isPooled()
+    ? port->libertyCell()->libertyLibrary()->makeTimingArc(set, from_rf, to_rf, model)
+    : new TimingArc(set, from_rf, to_rf, model);
 }
 
 } // namespace sta

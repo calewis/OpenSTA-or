@@ -25,6 +25,7 @@
 #include "Liberty.hh"
 
 #include <cstddef>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <string>
@@ -73,6 +74,101 @@ deleteLiberty()
   TimingArcSet::destroy();
 }
 
+struct PooledTimingArcSet : TimingArcSet
+{
+  template <typename... Args>
+  PooledTimingArcSet(Args &&...args) : TimingArcSet(std::forward<Args>(args)...)
+  {
+    pooled_ = true;
+  }
+};
+
+// Destroyed in reverse: arc sets -> arcs -> models -> tables -> func_exprs.
+struct LibertyLibraryPools
+{
+  std::deque<FuncExpr> func_exprs;
+  std::deque<Table> tables;
+  std::deque<TableModel> table_models;
+  std::deque<GateTableModel> gate_models;
+  std::deque<CheckTableModel> check_models;
+  std::deque<TimingArc> timing_arcs;
+  std::deque<PooledTimingArcSet> timing_arc_sets;
+};
+
+LibertyLibraryPools &
+LibertyLibrary::ensurePools()
+{
+  if (!pools_)
+    pools_ = std::make_unique<LibertyLibraryPools>();
+  return *pools_;
+}
+
+std::deque<FuncExpr> &
+LibertyLibrary::funcExprPool()
+{
+  return ensurePools().func_exprs;
+}
+
+TablePtr
+LibertyLibrary::makeTable(float value)
+{
+  return TablePtr(std::shared_ptr<void>{},
+                  &ensurePools().tables.emplace_back(value));
+}
+
+TablePtr
+LibertyLibrary::makeTable(FloatSeq &&values,
+                          TableAxisPtr axis1,
+                          TableAxisPtr axis2,
+                          TableAxisPtr axis3)
+{
+  return TablePtr(std::shared_ptr<void>{},
+                  &ensurePools().tables.emplace_back(std::move(values),
+                                                     std::move(axis1),
+                                                     std::move(axis2),
+                                                     std::move(axis3)));
+}
+
+std::shared_ptr<TableModel>
+LibertyLibrary::makeTableModel(TablePtr table,
+                               TableTemplate *tbl_template,
+                               ScaleFactorType scale_factor_type,
+                               const RiseFall *rf)
+{
+  return {std::shared_ptr<void>{},
+          &ensurePools().table_models.emplace_back(std::move(table), tbl_template,
+                                                   scale_factor_type, rf)};
+}
+
+GateTableModel *
+LibertyLibrary::makeGateTableModel(LibertyCell *cell,
+                                   TableModels &&delay_models,
+                                   TableModels &&slew_models,
+                                   ReceiverModelPtr receiver_model,
+                                   OutputWaveforms *output_waveforms)
+{
+  return &ensurePools().gate_models.emplace_back(
+    cell, std::move(delay_models), std::move(slew_models),
+    std::move(receiver_model), output_waveforms);
+}
+
+CheckTableModel *
+LibertyLibrary::makeCheckTableModel(LibertyCell *cell,
+                                    TableModels &&check_models)
+{
+  return &ensurePools().check_models.emplace_back(
+    cell, std::move(check_models));
+}
+
+TimingArc *
+LibertyLibrary::makeTimingArc(TimingArcSet *set,
+                              const Transition *from_rf,
+                              const Transition *to_rf,
+                              TimingModel *model)
+{
+  return &ensurePools().timing_arcs.emplace_back(set, from_rf, to_rf, model);
+}
+
 LibertyLibrary::LibertyLibrary(std::string_view name,
                                std::string_view filename) :
   ConcreteLibrary(name, filename, true),
@@ -87,15 +183,16 @@ LibertyLibrary::LibertyLibrary(std::string_view name,
 
 LibertyLibrary::~LibertyLibrary()
 {
-  for (auto rf_index : RiseFall::rangeIndex()) {
-    TableModel *model = wire_slew_degradation_tbls_[rf_index];
-    delete model;
-  }
+  // Destroy all cells and library-level table holders before releasing pools_.
+  deleteContents(cell_map_);
+  for (auto rf_index : RiseFall::rangeIndex())
+    delete wire_slew_degradation_tbls_[rf_index];
+  ocv_derate_map_.clear();
+  driver_waveform_map_.clear();
   delete units_;
-  // default_ocv_derate_ points into ocv_derate_map_; no separate delete
-
   delete buffers_;
   delete inverters_;
+  pools_.reset();
 }
 
 bool
@@ -935,7 +1032,10 @@ LibertyCell::LibertyCell(LibertyLibrary *library,
 
 LibertyCell::~LibertyCell()
 {
-  deleteContents(timing_arc_sets_);
+  for (TimingArcSet *arc_set : timing_arc_sets_) {
+    if (!arc_set->isPooled())
+      delete arc_set;
+  }
 
   delete statetable_;
   deleteContents(scaled_cells_);
@@ -1230,8 +1330,11 @@ LibertyCell::makeTimingArcSet(LibertyPort *from,
                               TimingArcAttrsPtr attrs)
 {
   size_t set_index = timing_arc_sets_.size();
-  TimingArcSet *arc_set = new TimingArcSet(this, from, to, related_out, role,
-                                           std::move(attrs), set_index);
+  TimingArcSet *arc_set = (liberty_library_ && (from || to))
+    ? &liberty_library_->ensurePools().timing_arc_sets.emplace_back(
+        this, from, to, related_out, role, std::move(attrs), set_index)
+    : new TimingArcSet(this, from, to, related_out, role,
+                       std::move(attrs), set_index);
   timing_arc_sets_.push_back(arc_set);
   return arc_set;
 }
@@ -1516,10 +1619,10 @@ LibertyCell::makeSequential(int size,
     port_to_seq_map_[sequentials_.back().output()] = idx;
     port_to_seq_map_[sequentials_.back().outputInv()] = idx;
   }
-  delete clk;
-  delete data;
-  delete clear;
-  delete preset;
+  FuncExpr::destroy(clk);
+  FuncExpr::destroy(data);
+  FuncExpr::destroy(clear);
+  FuncExpr::destroy(preset);
 }
 
 Sequential *
@@ -2061,8 +2164,8 @@ LibertyPort::LibertyPort(LibertyCell *cell,
 
 LibertyPort::~LibertyPort()
 {
-  delete function_;
-  delete tristate_enable_;
+  FuncExpr::destroy(function_);
+  FuncExpr::destroy(tristate_enable_);
   delete scaled_ports_;
 }
 
@@ -2219,11 +2322,11 @@ LibertyPort::capacitance(const RiseFall *rf,
                          const Pvt *pvt) const
 {
   if (scaled_ports_) {
-    auto it = scaled_ports_->find(op_cond);
+    LibertyPort *scaled_port = findKey(*scaled_ports_, op_cond);
     // Scaled capacitance is not derated because scale factors are wrt
     // nominal pvt.
-    if (it != scaled_ports_->end() && it->second)
-      return it->second->capacitance(rf, min_max);
+    if (scaled_port)
+      return scaled_port->capacitance(rf, min_max);
   }
   LibertyLibrary *lib = liberty_cell_->libertyLibrary();
   float cap = capacitance(rf, min_max);
@@ -2414,9 +2517,9 @@ LibertyPort::minPeriod(const OperatingConditions *op_cond,
                        bool &exists) const
 {
   if (scaled_ports_) {
-    auto it = scaled_ports_->find(op_cond);
-    if (it != scaled_ports_->end() && it->second) {
-      it->second->minPeriod(min_period, exists);
+    LibertyPort *scaled_port = findKey(*scaled_ports_, op_cond);
+    if (scaled_port) {
+      scaled_port->minPeriod(min_period, exists);
       return;
     }
   }
@@ -2905,7 +3008,7 @@ ModeValueDef::ModeValueDef(ModeValueDef &&other) noexcept :
 
 ModeValueDef::~ModeValueDef()
 {
-  delete cond_;
+  FuncExpr::destroy(cond_);
 }
 
 void

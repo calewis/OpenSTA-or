@@ -72,10 +72,10 @@ Sequential &
 Sequential::operator=(Sequential &&other) noexcept
 {
   if (this != &other) {
-    delete clock_;
-    delete data_;
-    delete clear_;
-    delete preset_;
+    FuncExpr::destroy(clock_);
+    FuncExpr::destroy(data_);
+    FuncExpr::destroy(clear_);
+    FuncExpr::destroy(preset_);
     is_register_ = other.is_register_;
     clock_ = other.clock_;
     data_ = other.data_;
@@ -95,10 +95,10 @@ Sequential::operator=(Sequential &&other) noexcept
 
 Sequential::~Sequential()
 {
-  delete clock_;
-  delete data_;
-  delete clear_;
-  delete preset_;
+  FuncExpr::destroy(clock_);
+  FuncExpr::destroy(data_);
+  FuncExpr::destroy(clear_);
+  FuncExpr::destroy(preset_);
 }
 
 ////////////////////////////////////////////////////////////////

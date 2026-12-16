@@ -81,8 +81,10 @@ FuncExpr::makeOne()
 FuncExpr::FuncExpr(Op op,
                    FuncExpr *left,
                    FuncExpr *right,
-                   LibertyPort *port) :
+                   LibertyPort *port,
+                   bool pooled) :
   op_(op),
+  pooled_(pooled),
   left_(left),
   right_(right),
   port_(port)
@@ -91,16 +93,20 @@ FuncExpr::FuncExpr(Op op,
 
 FuncExpr::~FuncExpr()
 {
-  delete left_;
-  delete right_;
+  if (!pooled_) {
+    destroy(left_);
+    destroy(right_);
+  }
 }
 
 void
 FuncExpr::shallowDelete()
 {
-  left_ = nullptr;
-  right_ = nullptr;
-  delete this;
+  if (!pooled_) {
+    left_ = nullptr;
+    right_ = nullptr;
+    delete this;
+  }
 }
 
 FuncExpr *

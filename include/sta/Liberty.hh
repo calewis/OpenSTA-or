@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <atomic>
@@ -58,6 +59,11 @@ class TestCell;
 class PatternMatch;
 class Report;
 class Debug;
+struct LibertyLibraryPools;
+class TableModels;
+class GateTableModel;
+class CheckTableModel;
+class OutputWaveforms;
 class LibertyBuilder;
 class LibertyReader;
 class OcvDerate;
@@ -393,7 +399,31 @@ public:
   DriverWaveform *makeDriverWaveform(std::string_view name,
                                      const TablePtr &waveforms);
 
+  // Library-owned object pools (destroyed after cells in ~LibertyLibrary).
+  std::deque<FuncExpr> &funcExprPool();
+  TablePtr makeTable(float value);
+  TablePtr makeTable(FloatSeq &&values,
+                     TableAxisPtr axis1,
+                     TableAxisPtr axis2 = nullptr,
+                     TableAxisPtr axis3 = nullptr);
+  std::shared_ptr<TableModel> makeTableModel(TablePtr table,
+                                             TableTemplate *tbl_template,
+                                             ScaleFactorType scale_factor_type,
+                                             const RiseFall *rf);
+  GateTableModel *makeGateTableModel(LibertyCell *cell,
+                                     TableModels &&delay_models,
+                                     TableModels &&slew_models,
+                                     ReceiverModelPtr receiver_model = nullptr,
+                                     OutputWaveforms *output_waveforms = nullptr);
+  CheckTableModel *makeCheckTableModel(LibertyCell *cell,
+                                       TableModels &&check_models);
+  TimingArc *makeTimingArc(TimingArcSet *set,
+                           const Transition *from_rf,
+                           const Transition *to_rf,
+                           TimingModel *model);
+
 protected:
+  LibertyLibraryPools &ensurePools();
   float degradeWireSlew(const TableModel *model,
                         float in_slew,
                         float wire_delay) const;
@@ -450,6 +480,7 @@ protected:
   LibertyCellSeq *buffers_{nullptr};
   LibertyCellSeq *inverters_{nullptr};
   DriverWaveformMap driver_waveform_map_;
+  std::unique_ptr<LibertyLibraryPools> pools_;
 
 private:
   friend class LibertyCell;

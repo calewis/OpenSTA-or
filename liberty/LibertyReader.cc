@@ -1332,6 +1332,7 @@ LibertyReader::readMinPulseWidth(LibertyCell *cell,
 
   const TimingArcAttrsPtr timing_attrs = std::make_shared<TimingArcAttrs>();
   timing_attrs->setTimingType(TimingType::min_pulse_width);
+  timing_attrs->setOwnsModels(false);
   TableTemplate *scalar_template =
     library_->findTableTemplate("scalar", TableTemplateType::delay);
 
@@ -1342,11 +1343,11 @@ LibertyReader::readMinPulseWidth(LibertyCell *cell,
     const float mpw = *mpw_opt * time_scale_;
     for (LibertyPort *port : ports)
       port->setMinPulseWidth(rf, mpw);
-    TableModels check_models(TableModel(std::make_shared<Table>(mpw),
+    TableModels check_models(TableModel(library_->makeTable(mpw),
                                         scalar_template,
                                         ScaleFactorType::min_pulse_width, rf));
     timing_attrs->setModel(
-      rf, new CheckTableModel(cell, std::move(check_models)));
+      rf, library_->makeCheckTableModel(cell, std::move(check_models)));
   }
 
   for (LibertyPort *port : ports)
@@ -1460,7 +1461,7 @@ LibertyReader::makeSequentials(LibertyCell *cell,
     if (expr && expr->checkSize(static_cast<int>(size))) {
       warn(1196, seq_group, "{} {} bus width mismatch.",
            seq_group->type(), attr_name);
-      delete (expr);
+      FuncExpr::destroy(expr);
       return nullptr;
     }
     return expr;
@@ -1654,7 +1655,7 @@ LibertyReader::readLeakageGroups(LibertyCell *cell,
         continue;
       }
     }
-    delete (when);
+    FuncExpr::destroy(when);
     warn(1307, leak_group, "leakage_power missing value.");
   }
 }
@@ -1838,8 +1839,8 @@ LibertyReader::readInternalPowerGroups(LibertyCell *cell,
     if (!table)
       return InternalPowerModel();
     return InternalPowerModel(
-      std::make_shared<TableModel>(std::move(table), tbl_template,
-                                   ScaleFactorType::internal_power, rf));
+      library_->makeTableModel(std::move(table), tbl_template,
+                               ScaleFactorType::internal_power, rf));
   };
 
   LibertyPortSeq related_ports;
@@ -1865,9 +1866,11 @@ LibertyReader::readInternalPowerGroups(LibertyCell *cell,
           });
       }
       LibertyPort *related_pg_port = findLibertyPortAttr(cell, rel_pg_attr);
-      const std::shared_ptr<FuncExpr> when(
-        when_attr ? parseFunc(when_attr->stringValue(), "when", cell, ipwr_group->line())
-                  : nullptr);
+      FuncExpr *when_expr = when_attr
+        ? parseFunc(when_attr->stringValue(), "when", cell, ipwr_group->line())
+        : nullptr;
+      // Non-owning view into library pool.
+      const std::shared_ptr<FuncExpr> when(std::shared_ptr<void>{}, when_expr);
 
       AstGroupRef rf_pwr_grp[2]{};
       AstGroupRef all_pwr_grp{};
@@ -2314,6 +2317,7 @@ LibertyReader::makeTableModels(LibertyCell *cell,
   };
 
   bool found_model = false;
+  timing_attrs.setOwnsModels(false);
   for (const RiseFall *rf : RiseFall::range()) {
     const size_t idx = rf->index();
     auto delay_model = readSlot(kDelaySlot, rf);
@@ -2336,10 +2340,10 @@ LibertyReader::makeTableModels(LibertyCell *cell,
       OutputWaveforms *output_waveforms =
         oc_group ? readOutputWaveformsGroup(oc_group, rf) : nullptr;
       timing_attrs.setModel(
-        rf, new GateTableModel(cell, std::move(delay_models),
-                               std::move(slew_models),
-                               std::move(receiver_model),
-                               output_waveforms));
+        rf, library_->makeGateTableModel(cell, std::move(delay_models),
+                                         std::move(slew_models),
+                                         std::move(receiver_model),
+                                         output_waveforms));
       if (isGateTimingType(timing_attrs.timingType())) {
         if (!has_slew)
           warn(1210, timing_group, "missing {}_transition.", rf->name());
@@ -2358,14 +2362,14 @@ LibertyReader::makeTableModels(LibertyCell *cell,
       else if (fallback_slew)
         slew_models.setModel(std::move(*fallback_slew));
       timing_attrs.setRetainModel(
-        rf, new GateTableModel(cell, std::move(delay_models),
-                               std::move(slew_models)));
+        rf, library_->makeGateTableModel(cell, std::move(delay_models),
+                                         std::move(slew_models)));
       found_model = true;
     }
 
     if (auto check_model = readSlot(kConstrSlot, rf)) {
       timing_attrs.setModel(
-        rf, new CheckTableModel(
+        rf, library_->makeCheckTableModel(
               cell, buildModels(kConstrSlot, rf, std::move(check_model))));
       found_model = true;
     }
@@ -2647,7 +2651,7 @@ LibertyReader::readTableModel(AstGroupRef table_group,
       return nullptr;
     axis_values_buf_.clear();
     appendFloatTable(attrs.values, table_group, 1, 1, scale, axis_values_buf_);
-    return std::make_shared<Table>(
+    return library_->makeTable(
       axis_values_buf_.empty() ? 0.0F : axis_values_buf_[0]);
   }
 
@@ -2655,22 +2659,22 @@ LibertyReader::readTableModel(AstGroupRef table_group,
     makeTableAxisFromAttr(attrs.idx[0], tbl_template->axis1ptr());
   if (!tbl_template->axis2()) {
     FloatSeq values = readValues(1, axis1->size());
-    return std::make_shared<Table>(std::move(values), std::move(axis1));
+    return library_->makeTable(std::move(values), std::move(axis1));
   }
 
   TableAxisPtr axis2 =
     makeTableAxisFromAttr(attrs.idx[1], tbl_template->axis2ptr());
   if (!tbl_template->axis3()) {
     FloatSeq values = readValues(axis1->size(), axis2->size());
-    return std::make_shared<Table>(std::move(values), std::move(axis1),
-                                   std::move(axis2));
+    return library_->makeTable(std::move(values), std::move(axis1),
+                               std::move(axis2));
   }
 
   TableAxisPtr axis3 =
     makeTableAxisFromAttr(attrs.idx[2], tbl_template->axis3ptr());
   FloatSeq values = readValues(axis1->size() * axis2->size(), axis3->size());
-  return std::make_shared<Table>(std::move(values), std::move(axis1),
-                                 std::move(axis2), std::move(axis3));
+  return library_->makeTable(std::move(values), std::move(axis1),
+                             std::move(axis2), std::move(axis3));
 }
 
 static bool
@@ -2927,7 +2931,8 @@ LibertyReader::parseFunc(std::string_view func,
                          const LibertyCell *cell,
                          int line)
 {
-  return parseFuncExpr(func, cell, filename_, line, attr_name, report_);
+  return parseFuncExpr(func, cell, filename_, line, attr_name, report_,
+                       library_->funcExprPool());
 }
 
 void
