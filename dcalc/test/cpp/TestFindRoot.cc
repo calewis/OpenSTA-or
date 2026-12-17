@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include "dcalc/FindRoot.hh"
 
 namespace sta {
@@ -620,6 +621,36 @@ TEST_F(FindRootTest, SwappedBracketOrder) {
   auto [root, fail] = findRoot(func, 5.0, 1.0, 1e-10, 100);
   EXPECT_FALSE(fail);
   EXPECT_NEAR(root, 3.0, 1e-8);
+}
+
+// A NaN or infinite value at a bound says nothing about which side of the
+// root it is on, and one inside the bounds cannot be stepped from, so the
+// search fails instead of reporting a root.
+TEST_F(FindRootTest, NonFiniteFails) {
+  auto expect_fail = [](std::pair<double, bool> result) {
+    EXPECT_TRUE(result.second);
+    EXPECT_EQ(result.first, 0.0);
+  };
+  FindRootFunc line = [](double x, double &y, double &dy) {
+    y = x - 1.0;
+    dy = 1.0;
+  };
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  for (double bad : {nan, inf, -inf}) {
+    expect_fail(findRoot(line, 0.0, bad, 2.0, 1.0, 1e-10, 100));
+    expect_fail(findRoot(line, 0.0, -1.0, 2.0, bad, 1e-10, 100));
+    FindRootFunc bad_value = [bad](double x, double &y, double &dy) {
+      y = (x > 0.5 && x < 1.5) ? bad : x - 1.0;
+      dy = 1.0;
+    };
+    expect_fail(findRoot(bad_value, 0.0, 2.0, 1e-10, 100));
+    FindRootFunc bad_slope = [bad](double x, double &y, double &dy) {
+      y = x - 1.25;
+      dy = (x > 0.5 && x < 1.5) ? bad : 1.0;
+    };
+    expect_fail(findRoot(bad_slope, 0.0, 2.0, 1e-10, 100));
+  }
 }
 
 } // namespace sta

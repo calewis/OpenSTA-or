@@ -24,7 +24,7 @@
 
 #include "FindRoot.hh"
 
-#include <cmath> // abs
+#include <cmath> // abs, isfinite
 
 namespace sta {
 
@@ -50,7 +50,8 @@ findRoot(const FindRootFunc &func,
          double x_tol,
          int max_iter)
 {
-  if ((y1 > 0.0 && y2 > 0.0) || (y1 < 0.0 && y2 < 0.0)) {
+  if (!std::isfinite(y1) || !std::isfinite(y2)
+      || (y1 > 0.0 && y2 > 0.0) || (y1 < 0.0 && y2 < 0.0)) {
     // Initial bounds do not surround a root.
     return {0.0, true};
   }
@@ -70,6 +71,8 @@ findRoot(const FindRootFunc &func,
   double y, dy;
   func(root, y, dy);
   for (int iter = 0; iter < max_iter; iter++) {
+    if (!std::isfinite(y) || !std::isfinite(dy))
+      return {0.0, true};
     // Newton/raphson out of range.
     if ((((root - x2) * dy - y) * ((root - x1) * dy - y) > 0.0)
         // Not decreasing fast enough.

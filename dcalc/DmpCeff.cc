@@ -938,6 +938,11 @@ DmpAlg::newtonRaphson(Eigen::Vector3d &x)
       x.head(nr_order_) += p.head(nr_order_);
 
       if (all_under_x_tol) {
+        // evalDmpEqns() has not seen the final step.
+        if ((nr_order_ >= 2 && x[DmpParam::dt] <= 0.0)
+            || (nr_order_ == 3
+                && (x[DmpParam::ceff] < 0.0 || x[DmpParam::ceff] > c1_ + c2_)))
+          return "Newton-Raphson solution out of range";
         return nullptr;
       }
     }
@@ -987,7 +992,7 @@ DmpAlg::solveNewtonStep(const Eigen::Matrix3d &fjac,
   p.setZero();
   if (nr_order_ == 2) {
     double det = fjac.topLeftCorner<2, 2>().determinant();
-    if (std::abs(det) < 1e-12) {
+    if (!std::isfinite(det) || std::abs(det) < 1e-12) {
       return "Jacobian is singular (order 2)";
     }
     p.head<2>() = fjac.topLeftCorner<2, 2>().inverse() * -fvec.head<2>();
@@ -995,7 +1000,7 @@ DmpAlg::solveNewtonStep(const Eigen::Matrix3d &fjac,
   }
 
   double det = fjac.determinant();
-  if (std::abs(det) < 1e-12) {
+  if (!std::isfinite(det) || std::abs(det) < 1e-12) {
     return "Jacobian is singular (order 3)";
   }
   p = fjac.inverse() * -fvec;

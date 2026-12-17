@@ -2431,5 +2431,67 @@ TEST_F(DmpAccuracyTest,
   }
 }
 
+// Drives newtonRaphson() directly through a minimal DmpAlg whose equations are
+// f(x) = x - target with a jacobian chosen by the test.
+TEST_F(DmpAccuracyTest,
+       NewtonRaphsonRejectsBadJacobianAndSolution)
+{
+  struct ProbeNewton : DmpAlg
+  {
+    Eigen::Vector3d target_{Eigen::Vector3d::Zero()};
+    Eigen::Matrix3d jacobian_{Eigen::Matrix3d::Identity()};
+    using DmpAlg::DmpAlg;
+    using DmpAlg::c1_;
+    using DmpAlg::c2_;
+    using DmpAlg::newtonRaphson;
+    std::string_view name() override { return "probe"; }
+    std::pair<double, double> gateDelaySlew() override { return {0.0, 0.0}; }
+    double voCrossingUpperBound() override { return 0.0; }
+    std::pair<double, double> V0(double) override { return {0.0, 0.0}; }
+    std::pair<double, double> Vl0(double) override { return {0.0, 0.0}; }
+    const char *evalDmpEqns(Eigen::Vector3d &x,
+                            Eigen::Vector3d &fvec,
+                            Eigen::Matrix3d &fjac) override
+    {
+      fvec = x - target_;
+      fjac = jacobian_;
+      return nullptr;
+    }
+  };
+  const Eigen::Vector3d x0(5.0e-12, 20.0e-12, 50.0e-15);
+
+  // A NaN compares false against the singularity threshold, so a jacobian with
+  // a non-finite determinant has to be rejected explicitly.
+  for (double bad : {NAN, INFINITY}) {
+    for (int order : {2, 3}) {
+      SCOPED_TRACE("order " + std::to_string(order));
+      ProbeNewton probe(order, sta_);
+      probe.jacobian_(0, 0) = bad;
+      Eigen::Vector3d x = x0;
+      EXPECT_STREQ(probe.newtonRaphson(x), order == 2
+                                               ? "Jacobian is singular (order 2)"
+                                               : "Jacobian is singular (order 3)");
+    }
+  }
+
+  // evalDmpEqns() checks the parameters it is given, but the step that meets
+  // the convergence tolerance is applied after the last evaluation. The result
+  // has to be checked before it is reported as a solution.
+  const double c2 = 10.0e-15;
+  const double c1 = 90.0e-15;
+  auto solve = [&](double dt, double ceff) {
+    ProbeNewton probe(3, sta_);
+    probe.c2_ = c2;
+    probe.c1_ = c1;
+    probe.target_ = Eigen::Vector3d(1.0e-12, dt, ceff);
+    Eigen::Vector3d x = x0;
+    return probe.newtonRaphson(x);
+  };
+  EXPECT_EQ(solve(30.0e-12, 40.0e-15), nullptr);
+  EXPECT_NE(solve(0.0, 40.0e-15), nullptr);
+  EXPECT_NE(solve(30.0e-12, -1.0e-15), nullptr);
+  EXPECT_NE(solve(30.0e-12, c1 + c2 + 1.0e-15), nullptr);
+}
+
 }  // namespace
 }  // namespace sta
