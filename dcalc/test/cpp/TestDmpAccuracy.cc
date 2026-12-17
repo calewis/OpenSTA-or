@@ -2301,5 +2301,38 @@ TEST_F(DmpAccuracyTest,
   }
 }
 
+// Liberty thresholds are fractions of the supply voltage for both edges. A
+// falling exponential v(t) = exp(-t / elmore) crosses vth at -elmore * ln(vth)
+// and takes elmore * ln(vh / vl) to fall from vh to vl, which differs from the
+// rising edge whenever the fall thresholds are not symmetric about 50%.
+TEST_F(DmpAccuracyTest,
+       InputPortWireFallingAsymmetricThresholds)
+{
+  // Rise: vth 50%, slew 20%-80%. Fall: vth 30%, slew 10%-50%.
+  ASSERT_NE(readLibertyText(makeLinearNldmLibText(
+                "asym_fall", "BUF", 50.0, 30.0, 20.0, 10.0, 80.0, 50.0, 1.0, 1.0,
+                {1.0, 100.0}, {1.0, 200.0}, {10.0, 10.0}, {30.0, 30.0})),
+            nullptr);
+  loadVerilogAndLink(
+      "module top(in1, out1);\n"
+      "  input in1; output out1;\n"
+      "  BUF u1(.A(in1), .Y(out1));\n"
+      "endmodule\n");
+  setInputTransition("in1", 0.0);
+
+  Pin *in1 = findPin("in1");
+  Pin *u1_a = findPin("u1/A");
+  // 50 kOhm into 2 fF (1 fF pin + 1 fF wire): Elmore delay of 100 ps.
+  const double elmore = 50.0e3 * 2.0e-15;
+  buildRcLadderParasitic(sta_->network()->net(u1_a), {in1, u1_a}, {50.0e3},
+                         {0.0, 2.0e-15});
+  sta_->setArcDelayCalc("dmp_ceff_elmore");
+  sta_->findDelays();
+
+  const auto [wire_delay, load_slew] = measurePortWire(in1, u1_a, RiseFall::fall());
+  EXPECT_NEAR(wire_delay, -elmore * std::log(0.30), 0.01e-12);
+  EXPECT_NEAR(load_slew, elmore * std::log(0.50 / 0.10), 0.01e-12);
+}
+
 }  // namespace
 }  // namespace sta

@@ -104,8 +104,15 @@ DelayCalcBase::dspfWireDelaySlew(const Pin *load_pin,
     vh = library->slewUpperThreshold(rf);
     slew_derate = library->slewDerateFromLibrary();
   }
+  // The waveform rises from 0 to 1 and thresholds are fractions of the
+  // supply, so a falling edge crosses 1 - threshold, upper threshold first.
+  if (rf == RiseFall::fall()) {
+    vth = 1.0 - vth;
+    float vl_rise = 1.0 - vh;
+    vh = 1.0 - vl;
+    vl = vl_rise;
+  }
   wire_delay = -elmore * std::log(1.0 - vth);
-  load_slew = drvr_slew + elmore * std::log((1.0 - vl) / (1.0 - vh)) / slew_derate;
   load_slew = drvr_slew + elmore * std::log((1.0 - vl) / (1.0 - vh)) / slew_derate;
 }
 
