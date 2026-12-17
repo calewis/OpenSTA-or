@@ -2334,5 +2334,46 @@ TEST_F(DmpAccuracyTest,
   EXPECT_NEAR(load_slew, elmore * std::log(0.50 / 0.10), 0.01e-12);
 }
 
+// The driver resistance is estimated from the table delay at two nearby load
+// capacitances. The table lookup takes the capacitance as a float, so the
+// second capacitance has to differ from the first after rounding to float or
+// the estimate is 0 / 0. A fixed 1 fF step is lost above about 17 nF.
+TEST_F(DmpAccuracyTest,
+       DriverResistanceWithLargeLoadCap)
+{
+  ASSERT_NE(readLibertyText(makeCausalOnePoleLibText(
+                "big_cap_lib", "BUF", 800.0, 5.0e-12, 15.0e-12, 0.50, 0.20, 0.80, 1.0,
+                {1.0, 5.0, 10.0, 25.0, 50.0, 100.0, 150.0, 250.0})),
+            nullptr);
+  loadVerilogAndLink(
+      "module top(in1, out1);\n"
+      "  input in1; output out1; wire n1;\n"
+      "  BUF u1(.A(in1), .Y(n1));\n"
+      "  BUF u2(.A(n1), .Y(out1));\n"
+      "endmodule\n");
+  setInputTransition("in1", 10.0e-12);
+  sta_->setArcDelayCalc("dmp_ceff_elmore");
+
+  Pin *u1_a = findPin("u1/A");
+  Pin *u1_y = findPin("u1/Y");
+  Pin *u2_a = findPin("u2/A");
+  auto gate_delay = [&](double c2, double rpi, double c1) {
+    setPiElmoreModel(u1_y, u2_a, c2, rpi, c1, rpi * c1);
+    sta_->findDelays();
+    return measureStage(u1_a, u1_y, u2_a).gate_delay;
+  };
+
+  // One third of the load is at the driver and the rest is behind Rpi, which
+  // shields part of it, so the delay lies strictly between the lumped C2 and
+  // C1 + C2 table delays.
+  for (double c_total : {30.0e-9, 300.0e-9}) {
+    SCOPED_TRACE("c_total=" + std::to_string(c_total * 1.0e9) + "nF");
+    const double c2 = c_total / 3.0;
+    const double gd = gate_delay(c2, 800.0, c_total - c2);
+    EXPECT_GT(gd, gate_delay(c2, 0.0, 0.0));
+    EXPECT_LT(gd, gate_delay(c_total, 0.0, 0.0));
+  }
+}
+
 }  // namespace
 }  // namespace sta

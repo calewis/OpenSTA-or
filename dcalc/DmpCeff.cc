@@ -1185,13 +1185,15 @@ gateModelRd(const LibertyCell *cell,
             const Pvt *pvt)
 {
   float cap1 = c1 + c2;
-  float cap2 = cap1 + 1e-15;
+  // The table lookup takes the capacitance as a float, so the step has to be
+  // large enough to survive rounding to float.
+  float cap2 = cap1 + std::max(cap1 * 1e-4, 1e-15);
   float d1, d2, s1, s2;
   gate_model->gateDelay(pvt, in_slew, cap1, d1, s1);
   gate_model->gateDelay(pvt, in_slew, cap2, d2, s2);
   double vth = cell->libertyLibrary()->outputThreshold(rf);
-  float rd = -std::log(vth) * std::abs(d1 - d2) / (cap2 - cap1);
-  return rd;
+  double rd = -std::log(vth) * std::abs(d1 - d2) / (static_cast<double>(cap2) - cap1);
+  return std::isfinite(rd) ? rd : 0.0;
 }
 
 std::pair<double, double>
