@@ -211,7 +211,7 @@ DmpAlg::dy(double t,
     return {dydt0, dyddt, dydcl};
   }
   double dydt0 = -(y0dt(t1, cl) - y0dt(t1 - dt, cl)) / dt;
-  double dyddt = -(y0(t1, cl) + y0(t1 - dt, cl)) / (dt * dt) + y0dt(t1 - dt, cl) / dt;
+  double dyddt = -(y0(t1, cl) - y0(t1 - dt, cl)) / (dt * dt) + y0dt(t1 - dt, cl) / dt;
   double dydcl = (y0dcl(t1, cl) - y0dcl(t1 - dt, cl)) / dt;
   return {dydt0, dyddt, dydcl};
 }

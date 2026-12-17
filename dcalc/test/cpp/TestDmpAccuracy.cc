@@ -2375,5 +2375,61 @@ TEST_F(DmpAccuracyTest,
   }
 }
 
+// Initializes a DMP algorithm for the BUF arc of `lib` with a 10 ps input slew.
+template <typename Alg>
+void
+initDmpAlg(Alg &alg,
+           const LibertyLibrary *lib,
+           Sta *sta,
+           double rd,
+           double c2,
+           double rpi,
+           double c1)
+{
+  const LibertyCell *cell = lib->findLibertyCell("BUF");
+  const TimingArc *arc = cell->timingArcSets()[0]->arcs()[0];
+  alg.init(lib, cell, lib->defaultOperatingConditions(),
+           arc->gateTableModel(sta->cmdScene(), MinMax::max()),
+           arc->toEdge()->asRiseFall(), rd, 10e-12, c2, rpi, c1);
+}
+
+// DmpAlg::dy() returns the partial derivatives of DmpAlg::y() used to build
+// the Newton-Raphson jacobian. Check the dt partial against a central
+// difference of y() after the ramp (t1 > dt).
+TEST_F(DmpAccuracyTest,
+       RampResponseDtPartialMatchesFiniteDifference)
+{
+  struct ProbeY : DmpPi
+  {
+    using DmpPi::DmpPi;
+    using DmpAlg::dy;
+    using DmpAlg::y;
+  };
+  LibertyLibrary *lib = readLibertyText(
+      makeCausalOnePoleLibText("dy_lib", "BUF", 500.0, 10e-12, 30e-12, 0.5, 0.2, 0.8,
+                               4.0, {1.0, 20.0, 50.0, 100.0, 150.0}));
+  ASSERT_NE(lib, nullptr);
+  ProbeY probe(sta_);
+  initDmpAlg(probe, lib, sta_, 500.0, 10e-15, 2000.0, 90e-15);
+
+  const double t0 = 10.0e-12;
+  const double dt = 30.0e-12;
+  const double cl = 50.0e-15;
+  const double h = dt * 1.0e-5;
+  // y() evaluates exp(x) as (1 + x / 4096)^4096, which is low by a relative
+  // x^2 / 8192, while dy() uses the derivative of a true exponential. The
+  // deepest point below has x = -t1 / (rd * cl) = -4.8, where that is 0.3%.
+  const double rel_tol = 5.0e-3;
+  for (double t1_over_dt : {1.2, 2.0, 4.0}) {
+    SCOPED_TRACE("t1/dt=" + std::to_string(t1_over_dt));
+    const double t = t0 + t1_over_dt * dt;
+    const double dyddt = std::get<1>(probe.dy(t, t0, dt, cl));
+    const double fd_dt =
+        (probe.y(t, t0, dt + h, cl).first - probe.y(t, t0, dt - h, cl).first)
+        / (2.0 * h);
+    EXPECT_NEAR(dyddt, fd_dt, rel_tol * std::abs(fd_dt));
+  }
+}
+
 }  // namespace
 }  // namespace sta
