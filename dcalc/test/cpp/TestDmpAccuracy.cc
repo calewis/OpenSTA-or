@@ -2249,5 +2249,57 @@ TEST_F(DmpAccuracyTest,
               0.01e-12);
 }
 
+// An input port with no driver uses the default (first read) library for its
+// thresholds. dspfWireDelaySlew must report the wire delay and load slew in
+// those thresholds so that the following thresholdAdjust converts them to the
+// load library's thresholds exactly once.
+TEST_F(DmpAccuracyTest,
+       InputPortWireConvertsThresholdsOnce)
+{
+  auto make_lib = [](std::string_view name, std::string_view cell, double vth,
+                     double vl, double vh) {
+    return makeLinearNldmLibText(name, cell, vth, vth, vl, vl, vh, vh, 1.0, 1.0,
+                                 {1.0, 100.0}, {1.0, 200.0}, {10.0, 10.0},
+                                 {30.0, 30.0});
+  };
+  // Read first, so the port uses its 50% delay and 10%-90% slew thresholds.
+  ASSERT_NE(readLibertyText(make_lib("port_lib", "BUF_P", 50.0, 10.0, 90.0),
+                            "port.lib"),
+            nullptr);
+  // The load uses a 70% delay threshold and 20%-80% slew thresholds.
+  ASSERT_NE(readLibertyText(make_lib("load_lib", "BUF_L", 70.0, 20.0, 80.0),
+                            "load.lib"),
+            nullptr);
+  loadVerilogAndLink(
+      "module top(in1, out1);\n"
+      "  input in1; output out1;\n"
+      "  BUF_L u1(.A(in1), .Y(out1));\n"
+      "endmodule\n");
+  // No input slew, so the port waveform is a step for either wire model.
+  setInputTransition("in1", 0.0);
+
+  Pin *in1 = findPin("in1");
+  Pin *u1_a = findPin("u1/A");
+  // 50 kOhm into 2 fF (1 fF pin + 1 fF wire): Elmore delay of 100 ps.
+  const double elmore = 50.0e3 * 2.0e-15;
+  // Step response in the port thresholds.
+  const double port_delay = elmore * std::log(2.0);
+  const double port_slew = elmore * std::log(0.9 / 0.1);
+  for (const char *calc : {"dmp_ceff_elmore", "prima"}) {
+    SCOPED_TRACE(calc);
+    sta_->deleteParasitics();
+    buildRcLadderParasitic(sta_->network()->net(u1_a), {in1, u1_a}, {50.0e3},
+                           {0.0, 2.0e-15});
+    sta_->setArcDelayCalc(calc);
+    sta_->findDelays();
+
+    const auto [wire_delay, load_slew] = measurePortWire(in1, u1_a);
+    // 50% -> 70% delay threshold.
+    EXPECT_NEAR(wire_delay, port_delay + port_slew * (0.7 - 0.5) / 0.8, 0.01e-12);
+    // 10%-90% -> 20%-80% slew thresholds.
+    EXPECT_NEAR(load_slew, port_slew * (0.6 / 0.8), 0.01e-12);
+  }
+}
+
 }  // namespace
 }  // namespace sta

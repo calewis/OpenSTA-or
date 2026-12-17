@@ -78,25 +78,31 @@ DelayCalcBase::finishDrvrPin()
 // threshold and slew are computed for the exponential waveform.
 // Note that this uses the driver thresholds and relies on
 // thresholdAdjust to convert the delay and slew to the load's thresholds.
+// Without a driver library thresholdAdjust does nothing, so the load's
+// thresholds are used directly.
 void
 DelayCalcBase::dspfWireDelaySlew(const Pin *load_pin,
+                                 const LibertyLibrary *drvr_library,
                                  const RiseFall *rf,
                                  double drvr_slew,
                                  float elmore,
                                  double &wire_delay,
                                  double &load_slew)
 {
-  
-  LibertyLibrary *load_library = thresholdLibrary(load_pin);
   float vth = 0.5;
   float vl = 0.2;
   float vh = 0.8;
   float slew_derate = 1.0;
-  if (load_library) {
-    vth = load_library->inputThreshold(rf);
-    vl = load_library->slewLowerThreshold(rf);
-    vh = load_library->slewUpperThreshold(rf);
-    slew_derate = load_library->slewDerateFromLibrary();
+  const LibertyLibrary *library = drvr_library
+    ? drvr_library
+    : thresholdLibrary(load_pin);
+  if (library) {
+    vth = drvr_library
+      ? library->outputThreshold(rf)
+      : library->inputThreshold(rf);
+    vl = library->slewLowerThreshold(rf);
+    vh = library->slewUpperThreshold(rf);
+    slew_derate = library->slewDerateFromLibrary();
   }
   wire_delay = -elmore * std::log(1.0 - vth);
   load_slew = drvr_slew + elmore * std::log((1.0 - vl) / (1.0 - vh)) / slew_derate;

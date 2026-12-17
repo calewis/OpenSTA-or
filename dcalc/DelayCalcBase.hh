@@ -76,6 +76,7 @@ protected:
                        double &load_slew);
   // Helper function for input ports driving dspf parasitic.
   void dspfWireDelaySlew(const Pin *load_pin,
+                         const LibertyLibrary *drvr_library,
                          const RiseFall *rf,
                          double drvr_slew,
                          float elmore,

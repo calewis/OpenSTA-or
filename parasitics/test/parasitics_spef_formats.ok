@@ -368,21 +368,21 @@ Path Type: min
    0.00    0.00   clock network delay (ideal)
    1.00    1.00 ^ input external delay
    0.00    1.00 ^ reset (in)
-  41.22   42.22 v _283_/Y (sky130_fd_sc_hd__o22ai_1)
-   0.07   42.29 v _413_/D (sky130_fd_sc_hd__dfxtp_4)
-          42.29   data arrival time
+  41.57   42.57 v _283_/Y (sky130_fd_sc_hd__o22ai_1)
+   0.07   42.65 v _413_/D (sky130_fd_sc_hd__dfxtp_4)
+          42.65   data arrival time
 
    0.00    0.00   clock clk (rise edge)
    0.00    0.00   clock network delay (ideal)
    0.00    0.00   clock reconvergence pessimism
            0.00 ^ _413_/CLK (sky130_fd_sc_hd__dfxtp_4)
- -52.40  -52.40   library hold time
-         -52.40   data required time
+ -52.39  -52.39   library hold time
+         -52.39   data required time
 ---------------------------------------------------------
-         -52.40   data required time
-         -42.29   data arrival time
+         -52.39   data required time
+         -42.65   data arrival time
 ---------------------------------------------------------
-          94.69   slack (MET)
+          95.04   slack (MET)
 
 
 Startpoint: _414_ (rising edge-triggered flip-flop clocked by clk)

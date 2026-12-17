@@ -101,7 +101,8 @@ DmpCeffElmoreDelayCalc::inputPortDelay(const Pin *,
       parasitics->findElmore(parasitic, load_pin, elmore, elmore_exists);
     if (elmore_exists)
       // Input port with no external driver.
-      dspfWireDelaySlew(load_pin, rf, in_slew, elmore, wire_delay, load_slew);
+      dspfWireDelaySlew(load_pin, drvr_library, rf, in_slew, elmore, wire_delay,
+                        load_slew);
     thresholdAdjust(load_pin, drvr_library, rf, wire_delay, load_slew);
     dcalc_result.setWireDelay(load_idx, wire_delay);
     dcalc_result.setLoadSlew(load_idx, load_slew);
@@ -305,7 +306,8 @@ DmpCeffTwoPoleDelayCalc::inputPortDelay(const Pin *,
               && residue1.imag() == 0.0) {
             float p1 = pole1.real();
             float elmore = 1.0F / p1;
-            dspfWireDelaySlew(load_pin, rf, in_slew, elmore, wire_delay, load_slew);
+            dspfWireDelaySlew(load_pin, drvr_library, rf, in_slew, elmore,
+                              wire_delay, load_slew);
             thresholdAdjust(load_pin, drvr_library, rf, wire_delay, load_slew);
           }
         }
