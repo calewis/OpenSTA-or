@@ -794,59 +794,8 @@ DmpPi::voCrossingUpperBound()
 
 ////////////////////////////////////////////////////////////////
 
-DmpOnePole::DmpOnePole(StaState *sta) :
-  DmpAlg(2,
-         sta)
-{
-}
-
-const char *
-DmpOnePole::evalDmpEqns(Eigen::Vector3d &x,
-                        Eigen::Vector3d &fvec,
-                        Eigen::Matrix3d &fjac)
-{
-  double t0 = x[DmpParam::t0];
-  double dt = x[DmpParam::dt];
-
-  auto [t_vth, t_vl, ignore1] = gateDelays(ceff_);
-  double ignore2;
-
-  if (dt <= 0.0)
-    dt = x[DmpParam::dt] = (t_vl - t_vth) / 100;
-
-  fvec[DmpFunc::y50] = y(t_vth, t0, dt, ceff_).first - vth_;
-  fvec[DmpFunc::y20] = y(t_vl, t0, dt, ceff_).first - vl_;
-
-  if (debug_->check("dmp_ceff", 4)) {
-    showX(x);
-    showFvec(fvec);
-  }
-
-  std::tie(fjac(DmpFunc::y20, DmpParam::t0),
-           fjac(DmpFunc::y20, DmpParam::dt),
-           ignore2) = dy(t_vl, t0, dt, ceff_);
-
-  std::tie(fjac(DmpFunc::y50, DmpParam::t0),
-           fjac(DmpFunc::y50, DmpParam::dt),
-           ignore2) = dy(t_vth, t0, dt, ceff_);
-
-  if (debug_->check("dmp_ceff", 4)) {
-    showJacobian(fjac);
-    report_->report(".................");
-  }
-  return nullptr;
-}
-
-double
-DmpOnePole::voCrossingUpperBound()
-{
-  return t0_ + dt_ + ceff_ * rd_ * 2.0;
-}
-
-////////////////////////////////////////////////////////////////
-
 DmpZeroC2::DmpZeroC2(StaState *sta) :
-  DmpOnePole(sta)
+  DmpPi(sta)
 {
 }
 
@@ -867,59 +816,49 @@ DmpZeroC2::init(const LibertyLibrary *drvr_library,
                c2, rpi, c1);
   ceff_ = c1;
 
+  // The C2 -> 0 limit of the DmpPi poles, residues and Ipi coefficients.
+  // The fast pole p1 goes to infinity and its terms vanish, so p1 only
+  // has to be finite.
   z1_ = 1.0 / (rpi_ * c1_);
-  p1_ = 1.0 / (c1_ * (rd_ + rpi_));
+  p2_ = 1.0 / (c1_ * (rd_ + rpi_));
+  p1_ = p2_;
 
-  k0_ = p1_ / z1_;
+  k0_ = p2_ / z1_;
   k2_ = 1.0 / k0_;
-  k1_ = (p1_ - z1_) / (p1_ * p1_);
-  k3_ = -k1_;
+  k1_ = (p2_ - z1_) / (p2_ * p2_);
+  k3_ = 0.0;
+  k4_ = -k1_;
+
+  A_ = rd_ * c1_;
+  B_ = 0.0;
+  D_ = -A_;
 }
 
 std::pair<double, double>
 DmpZeroC2::gateDelaySlew()
 {
+  driver_valid_ = false;
   double delay = 0.0;
   double slew = 0.0;
   const char *err = findDriverParams(c1_);
-  if (!err) {
-    ceff_ = c1_;
-    err = findDriverDelaySlew(delay, slew);
-  }
+  if (err)
+    // Retry from the low side, with C1 scaled by the Rd/Rpi divider.
+    err = findDriverParams(c1_ * rd_ / (rd_ + rpi_));
+  if (!err)
+    // Save Vo delay to measure load wire delay waveform.
+    err = findDriverDelaySlew(vo_delay_, slew);
   if (!err) {
     driver_valid_ = true;
-    vo_delay_ = delay;
+    delay = gateCapDelaySlew(ceff_).first;
   }
   else {
     fail(err);
-    // Fall back to table slew.
-    driver_valid_ = false;
+    // Driver calculation failed - use Ceff=c1.
     ceff_ = c1_;
     std::tie(delay, slew) = gateCapDelaySlew(ceff_);
   }
   drvr_slew_ = slew;
   return {delay, slew};
-}
-
-std::pair<double, double>
-DmpZeroC2::V0(double t)
-{
-  double exp_p1 = expApprox(-p1_ * t);
-  double vo = k0_ * (k1_ + k2_ * t + k3_ * exp_p1);
-  double dvo_dt = k0_ * (k2_ - k3_ * p1_ * exp_p1);
-  return {vo, dvo_dt};
-}
-
-std::pair<double, double>
-DmpZeroC2::Vl0(double t)
-{
-  double D1 = k0_ * (k1_ - k2_ / p3_);
-  double exp_p1 = expApprox(-p1_ * t);
-  double exp_p3 = expApprox(-p3_ * t);
-  auto [r1, dr1_dt] = polePairResponse(-p3_ * k0_ * k3_, p1_, exp_p1, p3_, exp_p3, t);
-  double vl = D1 * (1.0 - exp_p3) + t + r1;
-  double dvl_dt = 1.0 + D1 * p3_ * exp_p3 + dr1_dt;
-  return {vl, dvl_dt};
 }
 
 double

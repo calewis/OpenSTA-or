@@ -2557,5 +2557,52 @@ TEST_F(DmpAccuracyTest,
   check_pole(zc2, "DmpZeroC2 p1", 1.0 / (c1 * (rd + rpi)));
 }
 
+// With no capacitance at the driver (C2 == 0) the load is C1 behind Rpi, which
+// still shields part of C1 from the driver. DmpZeroC2 handles C2 < C1 * 1e-3,
+// so its effective capacitance has to be the C2 -> 0 limit of the DmpPi
+// solution and not all of C1, or the gate delay jumps across that boundary.
+TEST_F(DmpAccuracyTest,
+       ZeroC2ShieldingAndContinuityWithPi)
+{
+  LibertyLibrary *lib = readLibertyText(makeCausalOnePoleLibText(
+      "zc2_lib", "BUF", 2000.0, 5.0e-12, 15.0e-12, 0.50, 0.20, 0.80, 0.5,
+      {0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0}));
+  ASSERT_NE(lib, nullptr);
+  const double c1 = 10.0e-15;
+  const double rpi = 3000.0;
+
+  // Rpi shields C1.
+  DmpZeroC2 zc2(sta_);
+  initDmpAlg(zc2, lib, sta_, 1000.0, 0.0, rpi, c1);
+  (void) zc2.gateDelaySlew();
+  EXPECT_GT(zc2.ceff(), 0.0);
+  EXPECT_LT(zc2.ceff(), c1);
+
+  loadVerilogAndLink(
+      "module top(in1, out1);\n"
+      "  input in1; output out1; wire n1;\n"
+      "  BUF u1(.A(in1), .Y(n1));\n"
+      "  BUF u2(.A(n1), .Y(out1));\n"
+      "endmodule\n");
+  setInputTransition("in1", 10.0e-12);
+  sta_->setArcDelayCalc("dmp_ceff_elmore");
+
+  Pin *u1_a = findPin("u1/A");
+  Pin *u1_y = findPin("u1/Y");
+  Pin *u2_a = findPin("u2/A");
+  auto eval = [&](double c2) {
+    setPiElmoreModel(u1_y, u2_a, c2, rpi, c1, rpi * c1);
+    sta_->findDelays();
+    return measureStage(u1_a, u1_y, u2_a);
+  };
+  // Either side of C2 = C1 * 1e-3 = 0.01 fF: DmpZeroC2 below, DmpPi above.
+  const StageMetrics zero_c2 = eval(0.0099e-15);
+  const StageMetrics pi = eval(0.0101e-15);
+  EXPECT_NEAR(zero_c2.gate_delay, pi.gate_delay, 0.2e-12);
+  EXPECT_NEAR(zero_c2.drvr_slew, pi.drvr_slew, 0.2e-12);
+  EXPECT_NEAR(zero_c2.wire_delay, pi.wire_delay, 0.2e-12);
+  EXPECT_NEAR(zero_c2.load_slew, pi.load_slew, 0.2e-12);
+}
+
 }  // namespace
 }  // namespace sta

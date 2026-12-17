@@ -243,6 +243,7 @@ private:
                   double ceff_time,
                   double ceff);
 
+protected:
   // Poles/zero.
   double p1_{0.0};
   double p2_{0.0};
@@ -259,22 +260,9 @@ private:
   double D_{0.0};
 };
 
-// Capacitive load, so Ceff is known.
-// Solve for t0, delta t.
-class DmpOnePole : public DmpAlg
-{
-public:
-  DmpOnePole(StaState *sta);
-  [[nodiscard]] const char *evalDmpEqns(Eigen::Vector3d &x,
-                                        Eigen::Vector3d &fvec,
-                                        Eigen::Matrix3d &fjac) override;
-
-protected:
-  double voCrossingUpperBound() override;
-};
-
 // C2 = 0, one pole, one zero.
-class DmpZeroC2 : public DmpOnePole
+// The C2 -> 0 limit of DmpPi, where the fast pole drops out.
+class DmpZeroC2 : public DmpPi
 {
 public:
   DmpZeroC2(StaState *sta);
@@ -292,19 +280,7 @@ public:
   std::pair<double, double> gateDelaySlew() override;
 
 protected:
-  std::pair<double, double> V0(double t) override;
-  std::pair<double, double> Vl0(double t) override;
   double voCrossingUpperBound() override;
-
-private:
-  // Pole/zero.
-  double p1_{0.0};
-  double z1_{0.0};
-  // Residues.
-  double k0_{0.0};
-  double k1_{0.0};
-  double k2_{0.0};
-  double k3_{0.0};
 };
 
 // Delay calculator using Dartu/Menezes/Pileggi effective capacitance
