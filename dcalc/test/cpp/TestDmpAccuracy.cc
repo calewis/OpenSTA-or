@@ -2206,5 +2206,48 @@ TEST_F(DmpAccuracyTest, ErrorStatusAndCallerFallbacks)
   EXPECT_STREQ(pi.evalDmpEqns(xd, fv, fj), "eqn eval failed: dt < 0");
 }
 
+// thresholdAdjust shifts the wire delay by the time the load waveform takes to
+// move from the driver's delay threshold to the load's. Table slews are scaled
+// by slew_derate to get the measured vl -> vh time, so the shift must be scaled
+// by the driver slew_derate as well.
+TEST_F(DmpAccuracyTest,
+       ThresholdAdjustAppliesDriverSlewDerate)
+{
+  // Constant delay (Rd == 0 -> DmpCap), constant 100 ps table slew, 30%-70%
+  // slew thresholds and a slew derate of 0.5.
+  auto make_lib = [](std::string_view name, std::string_view cell, double vth) {
+    return makeLinearNldmLibText(name, cell, vth, vth, 30.0, 30.0, 70.0, 70.0, 0.5,
+                                 1.0, {1.0, 100.0}, {1.0, 200.0}, {10.0, 10.0},
+                                 {100.0, 100.0});
+  };
+  ASSERT_NE(readLibertyText(make_lib("derate_drv", "DRV", 50.0), "derate_drv.lib"),
+            nullptr);
+  ASSERT_NE(readLibertyText(make_lib("derate_rcv", "RCV", 70.0), "derate_rcv.lib"),
+            nullptr);
+  loadVerilogAndLink(
+      "module top(in1, out1);\n"
+      "  input in1; output out1; wire n1;\n"
+      "  DRV u_drv(.A(in1), .Y(n1));\n"
+      "  RCV u_rcv(.A(n1), .Y(out1));\n"
+      "endmodule\n");
+  setInputTransition("in1", 10.0e-12);
+  sta_->setArcDelayCalc("dmp_ceff_elmore");
+
+  Pin *drv_y = findPin("u_drv/Y");
+  Pin *rcv_a = findPin("u_rcv/A");
+  // Negligible wire: R = 1e-6 Ohm into 2 fF.
+  setPiElmoreModel(drv_y, rcv_a, 1.0e-15, 1.0e-6, 2.0e-15, 1.0e-6 * 2.0e-15);
+  sta_->findDelays();
+
+  // Measured 30% -> 70% time is 100 ps * 0.5 = 50 ps, so 50% -> 70% takes
+  // 50 ps * (0.7 - 0.5) / (0.7 - 0.3) = 25 ps. A rising load reaches 70% later
+  // than 50%; a falling load reaches 70% earlier.
+  const double shift = 100.0e-12 * 0.5 * (0.70 - 0.50) / (0.70 - 0.30);
+  EXPECT_NEAR(measurePortWire(drv_y, rcv_a, RiseFall::rise()).first, shift,
+              0.01e-12);
+  EXPECT_NEAR(measurePortWire(drv_y, rcv_a, RiseFall::fall()).first, -shift,
+              0.01e-12);
+}
+
 }  // namespace
 }  // namespace sta

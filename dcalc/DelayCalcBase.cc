@@ -118,15 +118,16 @@ DelayCalcBase::thresholdAdjust(const Pin *load_pin,
     float load_vth = load_library->inputThreshold(rf);
     float drvr_slew_delta = drvr_library->slewUpperThreshold(rf)
       - drvr_library->slewLowerThreshold(rf);
-    float wire_delay_delta =
-      delayAsFloat(load_slew) * ((load_vth - drvr_vth) / drvr_slew_delta);
+    float drvr_slew_derate = drvr_library->slewDerateFromLibrary();
+    // Scale the table slew by the derate to get the measured slew.
+    float wire_delay_delta = delayAsFloat(load_slew) * drvr_slew_derate
+      * ((load_vth - drvr_vth) / drvr_slew_delta);
     wire_delay += (rf == RiseFall::rise())
       ? wire_delay_delta
       : -wire_delay_delta;
 
     float load_slew_delta = load_library->slewUpperThreshold(rf)
       - load_library->slewLowerThreshold(rf);
-    float drvr_slew_derate = drvr_library->slewDerateFromLibrary();
     float load_slew_derate = load_library->slewDerateFromLibrary();
     load_slew = load_slew * ((load_slew_delta / load_slew_derate)
                              / (drvr_slew_delta / drvr_slew_derate));
