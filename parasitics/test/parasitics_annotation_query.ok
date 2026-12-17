@@ -186,25 +186,25 @@ Path Type: max
   Delay    Time   Description
 ---------------------------------------------------------
    0.00    0.00   clock clk (rise edge)
-  12.11   12.11   clock network delay (propagated)
-   0.00   12.11 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-  63.51   75.62 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
-  49.30  124.92 ^ u1/Y (BUFx2_ASAP7_75t_R)
-  61.03  185.95 ^ u2/Y (AND2x2_ASAP7_75t_R)
-  15.77  201.72 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-         201.72   data arrival time
+  12.48   12.48   clock network delay (propagated)
+   0.00   12.48 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
+  62.38   74.86 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+  49.30  124.17 ^ u1/Y (BUFx2_ASAP7_75t_R)
+  61.03  185.19 ^ u2/Y (AND2x2_ASAP7_75t_R)
+  15.77  200.96 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+         200.96   data arrival time
 
  500.00  500.00   clock clk (rise edge)
-  11.92  511.92   clock network delay (propagated)
-   0.00  511.92   clock reconvergence pessimism
-         511.92 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-  -8.46  503.46   library setup time
-         503.46   data required time
+  12.30  512.30   clock network delay (propagated)
+   0.00  512.30   clock reconvergence pessimism
+         512.30 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+  -8.66  503.64   library setup time
+         503.64   data required time
 ---------------------------------------------------------
-         503.46   data required time
-        -201.72   data arrival time
+         503.64   data required time
+        -200.96   data arrival time
 ---------------------------------------------------------
-         301.74   slack (MET)
+         302.68   slack (MET)
 
 
 Found 0 unannotated drivers.
@@ -227,30 +227,30 @@ Path Type: max
 Fanout     Cap    Slew   Delay    Time   Description
 -----------------------------------------------------------------------------
                   0.00    0.00    0.00   clock clk (rise edge)
-                         12.11   12.11   clock network delay (propagated)
-                 48.38    0.00   12.11 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-     1   13.98   22.89   63.51   75.62 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+                         12.48   12.48   clock network delay (propagated)
+                 39.79    0.00   12.48 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
+     1   13.98   22.89   62.38   74.86 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
                                          r2q (net)
-                 50.73   14.24   89.86 ^ u1/A (BUFx2_ASAP7_75t_R)
-     1   13.97   47.36   35.06  124.92 ^ u1/Y (BUFx2_ASAP7_75t_R)
+                 50.73   14.24   89.10 ^ u1/A (BUFx2_ASAP7_75t_R)
+     1   13.97   47.36   35.06  124.17 ^ u1/Y (BUFx2_ASAP7_75t_R)
                                          u1z (net)
-                 66.26   15.35  140.27 ^ u2/B (AND2x2_ASAP7_75t_R)
-     1   14.02   56.47   45.68  185.95 ^ u2/Y (AND2x2_ASAP7_75t_R)
+                 66.26   15.35  139.52 ^ u2/B (AND2x2_ASAP7_75t_R)
+     1   14.02   56.47   45.68  185.19 ^ u2/Y (AND2x2_ASAP7_75t_R)
                                          u2z (net)
-                 73.39   15.77  201.72 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-                                201.72   data arrival time
+                 73.39   15.77  200.96 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+                                200.96   data arrival time
 
                   0.00  500.00  500.00   clock clk (rise edge)
-                         11.92  511.92   clock network delay (propagated)
-                          0.00  511.92   clock reconvergence pessimism
-                                511.92 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-                         -8.46  503.46   library setup time
-                                503.46   data required time
+                         12.30  512.30   clock network delay (propagated)
+                          0.00  512.30   clock reconvergence pessimism
+                                512.30 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+                         -8.66  503.64   library setup time
+                                503.64   data required time
 -----------------------------------------------------------------------------
-                                503.46   data required time
-                               -201.72   data arrival time
+                                503.64   data required time
+                               -200.96   data arrival time
 -----------------------------------------------------------------------------
-                                301.74   slack (MET)
+                                302.68   slack (MET)
 
 
 Startpoint: r2 (rising edge-triggered flip-flop clocked by clk)
@@ -263,25 +263,25 @@ Path Type: max
    0.00    0.00   clock clk (rise edge)
    0.00    0.00   clock source latency
    0.00    0.00 ^ clk2 (in)
-  12.11   12.11 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-  63.51   75.62 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
-  49.30  124.92 ^ u1/Y (BUFx2_ASAP7_75t_R)
-  61.03  185.95 ^ u2/Y (AND2x2_ASAP7_75t_R)
-  15.77  201.72 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-         201.72   data arrival time
+  12.48   12.48 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
+  62.38   74.86 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+  49.30  124.17 ^ u1/Y (BUFx2_ASAP7_75t_R)
+  61.03  185.19 ^ u2/Y (AND2x2_ASAP7_75t_R)
+  15.77  200.96 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+         200.96   data arrival time
 
  500.00  500.00   clock clk (rise edge)
    0.00  500.00   clock source latency
    0.00  500.00 ^ clk3 (in)
-  11.92  511.92 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-   0.00  511.92   clock reconvergence pessimism
-  -8.46  503.46   library setup time
-         503.46   data required time
+  12.30  512.30 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+   0.00  512.30   clock reconvergence pessimism
+  -8.66  503.64   library setup time
+         503.64   data required time
 ---------------------------------------------------------
-         503.46   data required time
-        -201.72   data arrival time
+         503.64   data required time
+        -200.96   data arrival time
 ---------------------------------------------------------
-         301.74   slack (MET)
+         302.68   slack (MET)
 
 
 Net r1q
@@ -439,54 +439,54 @@ Cell: BUFx2_ASAP7_75t_R
 Arc sense: positive_unate
 Arc type: combinational
 A ^ -> Y ^
-Pi model C2=6.700000 Rpi=2.420000 C1=7.265282, Ceff=10.495499
+Pi model C2=6.700000 Rpi=2.420000 C1=7.265282, Ceff=10.495497
 P = 1.000000 V = 0.770000 T = 0.000000
-------- input_net_transition = 50.730164
-|       total_output_net_capacitance = 10.495499
+------- input_net_transition = 50.729145
+|       total_output_net_capacitance = 10.495497
 |        5.760000     11.520000
 v      --------------------
 40.000000 | 27.290701     35.122200
 80.000000 | 32.304199     40.077702
-Table value = 35.061352
+Table value = 35.061226
 PVT scale factor = 1.000000
-Delay = 35.061352
+Delay = 35.061226
 
-------- input_net_transition = 50.730164
-|       total_output_net_capacitance = 10.495499
+------- input_net_transition = 50.729145
+|       total_output_net_capacitance = 10.495497
 |        5.760000     11.520000
 v      --------------------
 40.000000 | 20.696899     37.280399
 80.000000 | 21.402800     38.126900
-Table value = 34.551147
+Table value = 34.551121
 PVT scale factor = 1.000000
-Slew = 34.551147
-Driver waveform slew = 47.362926
+Slew = 34.551121
+Driver waveform slew = 47.362911
 
 .............................................
 
 A v -> Y v
-Pi model C2=6.700000 Rpi=2.420000 C1=7.265708, Ceff=10.090993
+Pi model C2=6.700000 Rpi=2.420000 C1=7.265708, Ceff=10.090990
 P = 1.000000 V = 0.770000 T = 0.000000
-------- input_net_transition = 48.754658
-|       total_output_net_capacitance = 10.090993
+------- input_net_transition = 48.753902
+|       total_output_net_capacitance = 10.090990
 |        5.760000     11.520000
 v      --------------------
 40.000000 | 29.181400     36.169701
 80.000000 | 36.093899     43.275700
-Table value = 35.980717
+Table value = 35.980583
 PVT scale factor = 1.000000
-Delay = 35.980717
+Delay = 35.980583
 
-------- input_net_transition = 48.754658
-|       total_output_net_capacitance = 10.090993
+------- input_net_transition = 48.753902
+|       total_output_net_capacitance = 10.090990
 |        5.760000     11.520000
 v      --------------------
 40.000000 | 18.150600     31.724199
 80.000000 | 19.359200     32.627899
-Table value = 28.571051
+Table value = 28.571024
 PVT scale factor = 1.000000
-Slew = 28.571051
-Driver waveform slew = 40.656837
+Slew = 28.571024
+Driver waveform slew = 40.656898
 
 .............................................
 
@@ -498,17 +498,17 @@ Arc type: combinational
 A ^ -> Y ^
 Pi model C2=6.7000 Rpi=2.4200 C1=7.3212, Ceff=10.8977
 P = 1.0000 V = 0.7000 T = 25.0000
-------- input_net_transition = 50.4065
+------- input_net_transition = 50.4055
 |       total_output_net_capacitance = 10.8977
 |        5.7600     11.5200
 v      --------------------
 40.0000 | 31.2805     40.4816
 80.0000 | 36.2962     45.4684
-Table value = 40.7857
+Table value = 40.7856
 PVT scale factor = 1.0000
-Delay = 40.7857
+Delay = 40.7856
 
-------- input_net_transition = 50.4065
+------- input_net_transition = 50.4055
 |       total_output_net_capacitance = 10.8977
 |        5.7600     11.5200
 v      --------------------
@@ -524,26 +524,26 @@ Driver waveform slew = 55.9038
 A v -> Y v
 Pi model C2=6.7000 Rpi=2.4200 C1=7.3192, Ceff=10.3510
 P = 1.0000 V = 0.7000 T = 25.0000
-------- input_net_transition = 48.3599
+------- input_net_transition = 48.3590
 |       total_output_net_capacitance = 10.3510
 |        5.7600     11.5200
 v      --------------------
 40.0000 | 35.3497     43.0892
 80.0000 | 44.7307     52.6502
-Table value = 43.5091
+Table value = 43.5089
 PVT scale factor = 1.0000
-Delay = 43.5091
+Delay = 43.5089
 
-------- input_net_transition = 48.3599
+------- input_net_transition = 48.3590
 |       total_output_net_capacitance = 10.3510
 |        5.7600     11.5200
 v      --------------------
 40.0000 | 20.0873     35.0806
 80.0000 | 21.4481     36.0591
-Table value = 32.2585
+Table value = 32.2584
 PVT scale factor = 1.0000
-Slew = 32.2585
-Driver waveform slew = 45.5727
+Slew = 32.2584
+Driver waveform slew = 45.5726
 
 .............................................
 
@@ -555,22 +555,22 @@ Arc type: Reg Clk to Q
 CLK ^ -> Q ^
 Pi model C2=6.70 Rpi=2.42 C1=7.22, Ceff=9.22
 P = 1.00 V = 0.77 T = 0.00
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 9.22
 |        5.76     11.52
 v      --------------------
+20.00 | 55.96     60.13
 40.00 | 59.92     64.09
-80.00 | 65.10     69.26
-Table value = 63.51
+Table value = 62.38
 PVT scale factor = 1.00
-Delay = 63.51
+Delay = 62.38
 
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 9.22
 |        5.76     11.52
 v      --------------------
+20.00 | 13.01     21.04
 40.00 | 13.01     21.04
-80.00 | 13.01     21.05
 Table value = 17.83
 PVT scale factor = 1.00
 Slew = 17.83
@@ -581,22 +581,22 @@ Driver waveform slew = 22.83
 CLK ^ -> Q v
 Pi model C2=6.70 Rpi=2.42 C1=7.21, Ceff=8.89
 P = 1.00 V = 0.77 T = 0.00
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 8.89
 |        5.76     11.52
 v      --------------------
+20.00 | 54.03     57.87
 40.00 | 57.80     61.63
-80.00 | 62.64     66.47
-Table value = 60.90
+Table value = 59.84
 PVT scale factor = 1.00
-Delay = 60.90
+Delay = 59.84
 
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 8.89
 |        5.76     11.52
 v      --------------------
+20.00 | 11.30     17.98
 40.00 | 11.30     17.99
-80.00 | 11.31     17.98
 Table value = 14.94
 PVT scale factor = 1.00
 Slew = 14.94
@@ -612,22 +612,22 @@ Arc type: Reg Clk to Q
 CLK ^ -> Q ^
 Pi model C2=6.70 Rpi=2.42 C1=6.70, Ceff=9.16
 P = 1.00 V = 0.77 T = 0.00
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 9.16
 |        5.76     11.52
 v      --------------------
+20.00 | 55.96     60.13
 40.00 | 59.92     64.09
-80.00 | 65.10     69.26
-Table value = 63.46
+Table value = 62.34
 PVT scale factor = 1.00
-Delay = 63.46
+Delay = 62.34
 
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 9.16
 |        5.76     11.52
 v      --------------------
+20.00 | 13.01     21.04
 40.00 | 13.01     21.04
-80.00 | 13.01     21.05
 Table value = 17.74
 PVT scale factor = 1.00
 Slew = 17.74
@@ -638,22 +638,22 @@ Driver waveform slew = 22.31
 CLK ^ -> Q v
 Pi model C2=6.70 Rpi=2.42 C1=6.70, Ceff=8.85
 P = 1.00 V = 0.77 T = 0.00
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 8.85
 |        5.76     11.52
 v      --------------------
+20.00 | 54.03     57.87
 40.00 | 57.80     61.63
-80.00 | 62.64     66.47
-Table value = 60.87
+Table value = 59.81
 PVT scale factor = 1.00
-Delay = 60.87
+Delay = 59.81
 
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 8.85
 |        5.76     11.52
 v      --------------------
+20.00 | 11.30     17.98
 40.00 | 11.30     17.99
-80.00 | 11.31     17.98
 Table value = 14.89
 PVT scale factor = 1.00
 Slew = 14.89

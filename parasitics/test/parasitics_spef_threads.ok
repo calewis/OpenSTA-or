@@ -12,24 +12,24 @@ Path Type: max
       Delay        Time   Description
 -----------------------------------------------------------------
    0.000000    0.000000   clock clk (rise edge)
-   0.365093    0.365093   clock network delay (propagated)
-   0.000000    0.365093 ^ _414_/CLK (sky130_fd_sc_hd__dfxtp_4)
-   0.343508    0.708601 v _414_/Q (sky130_fd_sc_hd__dfxtp_4)
-   0.117116    0.825717 v _214_/Y (sky130_fd_sc_hd__nor2b_4)
-   0.307328    1.133045 v _215_/X (sky130_fd_sc_hd__maj3_2)
-   0.314525    1.447570 v _216_/X (sky130_fd_sc_hd__maj3_2)
-   0.341889    1.789459 v _217_/X (sky130_fd_sc_hd__maj3_2)
-   0.358906    2.148365 v _218_/X (sky130_fd_sc_hd__maj3_2)
-   0.370742    2.519107 v _219_/X (sky130_fd_sc_hd__maj3_2)
-   0.209930    2.729037 ^ _222_/Y (sky130_fd_sc_hd__o211ai_4)
-   0.136797    2.865834 v _225_/Y (sky130_fd_sc_hd__a311oi_4)
-   0.294434    3.160268 ^ _228_/Y (sky130_fd_sc_hd__o311ai_4)
-   0.148735    3.309002 v _231_/Y (sky130_fd_sc_hd__a311oi_4)
-   0.180860    3.489862 ^ _232_/Y (sky130_fd_sc_hd__nor2_2)
-   0.096965    3.586827 v _234_/Y (sky130_fd_sc_hd__a21boi_2)
-   0.221486    3.808313 ^ _238_/Y (sky130_fd_sc_hd__xnor2_2)
-   0.000980    3.809293 ^ resp_msg[15] (out)
-               3.809293   data arrival time
+   0.364829    0.364829   clock network delay (propagated)
+   0.000000    0.364829 ^ _414_/CLK (sky130_fd_sc_hd__dfxtp_4)
+   0.343508    0.708337 v _414_/Q (sky130_fd_sc_hd__dfxtp_4)
+   0.117115    0.825453 v _214_/Y (sky130_fd_sc_hd__nor2b_4)
+   0.307328    1.132781 v _215_/X (sky130_fd_sc_hd__maj3_2)
+   0.314525    1.447306 v _216_/X (sky130_fd_sc_hd__maj3_2)
+   0.341889    1.789195 v _217_/X (sky130_fd_sc_hd__maj3_2)
+   0.358906    2.148101 v _218_/X (sky130_fd_sc_hd__maj3_2)
+   0.370742    2.518843 v _219_/X (sky130_fd_sc_hd__maj3_2)
+   0.209930    2.728773 ^ _222_/Y (sky130_fd_sc_hd__o211ai_4)
+   0.136797    2.865570 v _225_/Y (sky130_fd_sc_hd__a311oi_4)
+   0.294434    3.160004 ^ _228_/Y (sky130_fd_sc_hd__o311ai_4)
+   0.148735    3.308738 v _231_/Y (sky130_fd_sc_hd__a311oi_4)
+   0.180860    3.489598 ^ _232_/Y (sky130_fd_sc_hd__nor2_2)
+   0.096965    3.586563 v _234_/Y (sky130_fd_sc_hd__a21boi_2)
+   0.221486    3.808049 ^ _238_/Y (sky130_fd_sc_hd__xnor2_2)
+   0.000980    3.809029 ^ resp_msg[15] (out)
+               3.809029   data arrival time
 
    5.000000    5.000000   clock clk (rise edge)
    0.000000    5.000000   clock network delay (propagated)
@@ -38,8 +38,8 @@ Path Type: max
                4.000000   data required time
 -----------------------------------------------------------------
                4.000000   data required time
-              -3.809293   data arrival time
+              -3.809029   data arrival time
 -----------------------------------------------------------------
-               0.190707   slack (MET)
+               0.190971   slack (MET)
 
 

@@ -2334,6 +2334,103 @@ TEST_F(DmpAccuracyTest,
   EXPECT_NEAR(load_slew, elmore * std::log(0.50 / 0.10), 0.01e-12);
 }
 
+// An input port with no driver is a ramp, set by the input slew, into the
+// single pole 1 / elmore of the load. The wire delay and load slew are the
+// threshold crossings of that ramp response, not of a step response with the
+// input slew added on.
+TEST_F(DmpAccuracyTest,
+       InputPortWireRampResponse)
+{
+  struct Thresholds
+  {
+    double vth;
+    double vl;
+    double vh;
+  };
+  // Slew derate 0.5 and asymmetric fall thresholds.
+  const Thresholds th_rise{0.50, 0.20, 0.80};
+  const Thresholds th_fall{0.30, 0.10, 0.50};
+  const double derate = 0.5;
+  ASSERT_NE(readLibertyText(makeLinearNldmLibText(
+                "ramp_lib", "BUF", th_rise.vth * 100.0, th_fall.vth * 100.0,
+                th_rise.vl * 100.0, th_fall.vl * 100.0, th_rise.vh * 100.0,
+                th_fall.vh * 100.0, derate, 1.0, {1.0, 100.0}, {1.0, 200.0},
+                {10.0, 10.0}, {30.0, 30.0})),
+            nullptr);
+  // A load in a second library (60% delay threshold, 30%-70% slew thresholds,
+  // no slew derate) has the ramp result converted by thresholdAdjust.
+  ASSERT_NE(readLibertyText(makeLinearNldmLibText(
+                                "ramp_q", "BUF_Q", 60.0, 60.0, 30.0, 30.0, 70.0, 70.0,
+                                1.0, 1.0, {1.0, 100.0}, {1.0, 200.0}, {10.0, 10.0},
+                                {30.0, 30.0}),
+                            "ramp_q.lib"),
+            nullptr);
+  loadVerilogAndLink(
+      "module top(in1, in2, out1, out2);\n"
+      "  input in1, in2; output out1, out2;\n"
+      "  BUF u1(.A(in1), .Y(out1));\n"
+      "  BUF_Q u2(.A(in2), .Y(out2));\n"
+      "endmodule\n");
+
+  Pin *in1 = findPin("in1");
+  Pin *u1_a = findPin("u1/A");
+  Pin *in2 = findPin("in2");
+  Pin *u2_a = findPin("u2/A");
+  // 50 kOhm into 2 fF (1 fF pin + 1 fF wire): Elmore delay of 100 ps.
+  const double tau = 50.0e3 * 2.0e-15;
+  for (auto [port, load] : {std::pair{in1, u1_a}, std::pair{in2, u2_a}}) {
+    buildRcLadderParasitic(sta_->network()->net(load), {port, load}, {50.0e3},
+                           {0.0, 2.0e-15});
+  }
+  sta_->setArcDelayCalc("dmp_ceff_elmore");
+
+  // Reference by bisection.
+  auto reference = [&](const RiseFall *rf, double in_slew) {
+    const Thresholds &th = (rf == RiseFall::rise()) ? th_rise : th_fall;
+    // Fractions of the transition completed at each threshold. A falling edge
+    // reaches the upper slew threshold first.
+    const bool rise = rf == RiseFall::rise();
+    const double f_vth = rise ? th.vth : 1.0 - th.vth;
+    const double f_first = rise ? th.vl : 1.0 - th.vh;
+    const double f_last = rise ? th.vh : 1.0 - th.vl;
+    const double tt = in_slew * derate / (th.vh - th.vl);
+    auto crossing = [&](double f) {
+      return tt > 0.0 ? solveSinglePoleRampCrossing(tau, tt, f)
+                      : -tau * std::log(1.0 - f);
+    };
+    const double wire_delay = crossing(f_vth) - tt * f_vth;
+    const double load_slew = (crossing(f_last) - crossing(f_first)) / derate;
+    return std::pair{wire_delay, load_slew};
+  };
+
+  // No ramp, then a ramp time much shorter than, comparable to, and much
+  // longer than tau.
+  for (double in_slew : {0.0, 1.0e-12, 120.0e-12, 5.0e-9}) {
+    setInputTransition("in1", in_slew);
+    setInputTransition("in2", in_slew);
+    sta_->findDelays();
+    for (const RiseFall *rf : RiseFall::range()) {
+      SCOPED_TRACE(std::string(rf->name()) + " in_slew="
+                   + std::to_string(in_slew * 1.0e12) + "ps");
+      const auto [ref_wd, ref_ls] = reference(rf, in_slew);
+      auto tol = [](double v) { return std::max(0.01e-12, 1.0e-6 * std::abs(v)); };
+      const auto [wire_delay, load_slew] = measurePortWire(in1, u1_a, rf);
+      EXPECT_NEAR(wire_delay, ref_wd, tol(ref_wd));
+      EXPECT_NEAR(load_slew, ref_ls, tol(ref_ls));
+
+      // The load in the second library.
+      const Thresholds &th = (rf == RiseFall::rise()) ? th_rise : th_fall;
+      const double sign = (rf == RiseFall::rise()) ? 1.0 : -1.0;
+      const double q_wd =
+          ref_wd + sign * ref_ls * derate * (0.60 - th.vth) / (th.vh - th.vl);
+      const double q_ls = ref_ls * (0.70 - 0.30) / ((th.vh - th.vl) / derate);
+      const auto [wd_q, ls_q] = measurePortWire(in2, u2_a, rf);
+      EXPECT_NEAR(wd_q, q_wd, tol(q_wd));
+      EXPECT_NEAR(ls_q, q_ls, tol(q_ls));
+    }
+  }
+}
+
 // The driver resistance is estimated from the table delay at two nearby load
 // capacitances. The table lookup takes the capacitance as a float, so the
 // second capacitance has to differ from the first after rounding to float or

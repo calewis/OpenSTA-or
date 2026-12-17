@@ -24,6 +24,9 @@
 
 #include "DelayCalcBase.hh"
 
+#include <cmath>
+
+#include "FindRoot.hh"
 #include "Graph.hh"
 #include "GraphDelayCalc.hh"
 #include "Liberty.hh"
@@ -73,9 +76,32 @@ DelayCalcBase::finishDrvrPin()
 {
 }
 
+// Time for a single pole (time constant tau) driven by a ramp from 0 to 1
+// over ramp_time to reach v.
+//   t <= ramp_time: y(t) = (t + tau * expm1(-t / tau)) / ramp_time
+//   t >  ramp_time: y(t) = 1 - (1 - y(ramp_time)) * exp(-(t - ramp_time) / tau)
+static double
+rampResponseCrossing(double tau,
+                     double ramp_time,
+                     double v)
+{
+  // expm1 avoids cancellation when ramp_time is small compared to tau.
+  double y_ramp_end = (ramp_time + tau * std::expm1(-ramp_time / tau)) / ramp_time;
+  if (v > y_ramp_end)
+    return ramp_time + tau * std::log((1.0 - y_ramp_end) / (1.0 - v));
+  FindRootFunc y_func = [=](double t, double &y, double &dy) {
+    double exp_m1 = std::expm1(-t / tau);
+    y = (t + tau * exp_m1) / ramp_time - v;
+    dy = -exp_m1 / ramp_time;
+  };
+  // The bounds bracket the root and y is monotonic, so this cannot fail.
+  return findRoot(y_func, 0.0, -v, ramp_time, y_ramp_end - v, 1e-10, 100).first;
+}
+
 // For DSPF on an input port the elmore delay is used as the time
-// constant of an exponential waveform.  The delay to the logic
-// threshold and slew are computed for the exponential waveform.
+// constant of a single pole driven by a ramp with the input slew.
+// The delay to the logic threshold and slew are computed for the
+// response waveform.
 // Note that this uses the driver thresholds and relies on
 // thresholdAdjust to convert the delay and slew to the load's thresholds.
 // Without a driver library thresholdAdjust does nothing, so the load's
@@ -112,8 +138,19 @@ DelayCalcBase::dspfWireDelaySlew(const Pin *load_pin,
     vh = 1.0 - vl;
     vl = vl_rise;
   }
-  wire_delay = -elmore * std::log(1.0 - vth);
-  load_slew = drvr_slew + elmore * std::log((1.0 - vl) / (1.0 - vh)) / slew_derate;
+  // Ramp from 0 to 1 with the measured slew between vl and vh.
+  double ramp_time = drvr_slew * slew_derate / (vh - vl);
+  if (elmore > 0.0 && ramp_time > 0.0) {
+    // The ramp crosses vth at ramp_time * vth.
+    wire_delay = rampResponseCrossing(elmore, ramp_time, vth) - ramp_time * vth;
+    load_slew = (rampResponseCrossing(elmore, ramp_time, vh)
+                 - rampResponseCrossing(elmore, ramp_time, vl)) / slew_derate;
+  }
+  else {
+    // Step response.
+    wire_delay = -elmore * std::log(1.0 - vth);
+    load_slew = drvr_slew + elmore * std::log((1.0 - vl) / (1.0 - vh)) / slew_derate;
+  }
 }
 
 void

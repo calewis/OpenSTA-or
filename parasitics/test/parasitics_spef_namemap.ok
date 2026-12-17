@@ -17,25 +17,25 @@ Path Type: max
   Delay    Time   Description
 ---------------------------------------------------------
    0.00    0.00   clock clk (rise edge)
-  12.11   12.11   clock network delay (propagated)
-   0.00   12.11 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-  63.51   75.62 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
-  49.30  124.92 ^ u1/Y (BUFx2_ASAP7_75t_R)
-  61.03  185.95 ^ u2/Y (AND2x2_ASAP7_75t_R)
-  15.77  201.72 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-         201.72   data arrival time
+  12.48   12.48   clock network delay (propagated)
+   0.00   12.48 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
+  62.38   74.86 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+  49.30  124.17 ^ u1/Y (BUFx2_ASAP7_75t_R)
+  61.03  185.19 ^ u2/Y (AND2x2_ASAP7_75t_R)
+  15.77  200.96 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+         200.96   data arrival time
 
  500.00  500.00   clock clk (rise edge)
-  11.92  511.92   clock network delay (propagated)
-   0.00  511.92   clock reconvergence pessimism
-         511.92 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-  -8.46  503.46   library setup time
-         503.46   data required time
+  12.30  512.30   clock network delay (propagated)
+   0.00  512.30   clock reconvergence pessimism
+         512.30 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+  -8.66  503.64   library setup time
+         503.64   data required time
 ---------------------------------------------------------
-         503.46   data required time
-        -201.72   data arrival time
+         503.64   data required time
+        -200.96   data arrival time
 ---------------------------------------------------------
-         301.74   slack (MET)
+         302.68   slack (MET)
 
 
 --- Test 2: parasitic annotation ---
@@ -314,20 +314,20 @@ Path Type: min
    0.00    0.00   clock network delay (ideal)
    1.00    1.00 v input external delay
    0.00    1.00 v in1 (in)
-  12.16   13.16 v r1/D (DFFHQx4_ASAP7_75t_R)
-          13.16   data arrival time
+  12.53   13.53 v r1/D (DFFHQx4_ASAP7_75t_R)
+          13.53   data arrival time
 
    0.00    0.00   clock clk (rise edge)
-  12.11   12.11   clock network delay (propagated)
-   0.00   12.11   clock reconvergence pessimism
-          12.11 ^ r1/CLK (DFFHQx4_ASAP7_75t_R)
-  12.51   24.61   library hold time
-          24.61   data required time
+  12.48   12.48   clock network delay (propagated)
+   0.00   12.48   clock reconvergence pessimism
+          12.48 ^ r1/CLK (DFFHQx4_ASAP7_75t_R)
+  11.75   24.23   library hold time
+          24.23   data required time
 ---------------------------------------------------------
-          24.61   data required time
-         -13.16   data arrival time
+          24.23   data required time
+         -13.53   data arrival time
 ---------------------------------------------------------
-         -11.46   slack (VIOLATED)
+         -10.70   slack (VIOLATED)
 
 
 Startpoint: r2 (rising edge-triggered flip-flop clocked by clk)
@@ -338,25 +338,25 @@ Path Type: max
   Delay    Time   Description
 ---------------------------------------------------------
    0.00    0.00   clock clk (rise edge)
-  12.11   12.11   clock network delay (propagated)
-   0.00   12.11 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-  63.51   75.62 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
-  49.30  124.92 ^ u1/Y (BUFx2_ASAP7_75t_R)
-  61.03  185.95 ^ u2/Y (AND2x2_ASAP7_75t_R)
-  15.77  201.72 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-         201.72   data arrival time
+  12.48   12.48   clock network delay (propagated)
+   0.00   12.48 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
+  62.38   74.86 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+  49.30  124.17 ^ u1/Y (BUFx2_ASAP7_75t_R)
+  61.03  185.19 ^ u2/Y (AND2x2_ASAP7_75t_R)
+  15.77  200.96 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+         200.96   data arrival time
 
  500.00  500.00   clock clk (rise edge)
-  11.92  511.92   clock network delay (propagated)
-   0.00  511.92   clock reconvergence pessimism
-         511.92 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-  -8.46  503.46   library setup time
-         503.46   data required time
+  12.30  512.30   clock network delay (propagated)
+   0.00  512.30   clock reconvergence pessimism
+         512.30 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+  -8.66  503.64   library setup time
+         503.64   data required time
 ---------------------------------------------------------
-         503.46   data required time
-        -201.72   data arrival time
+         503.64   data required time
+        -200.96   data arrival time
 ---------------------------------------------------------
-         301.74   slack (MET)
+         302.68   slack (MET)
 
 
 Startpoint: r2 (rising edge-triggered flip-flop clocked by clk)
@@ -367,30 +367,30 @@ Path Type: max
 Fanout     Cap    Slew   Delay    Time   Description
 -----------------------------------------------------------------------------
                   0.00    0.00    0.00   clock clk (rise edge)
-                         12.11   12.11   clock network delay (propagated)
-                 48.38    0.00   12.11 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-     1   13.98   22.89   63.51   75.62 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+                         12.48   12.48   clock network delay (propagated)
+                 39.79    0.00   12.48 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
+     1   13.98   22.89   62.38   74.86 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
                                          r2q (net)
-                 50.73   14.24   89.86 ^ u1/A (BUFx2_ASAP7_75t_R)
-     1   13.97   47.36   35.06  124.92 ^ u1/Y (BUFx2_ASAP7_75t_R)
+                 50.73   14.24   89.10 ^ u1/A (BUFx2_ASAP7_75t_R)
+     1   13.97   47.36   35.06  124.17 ^ u1/Y (BUFx2_ASAP7_75t_R)
                                          u1z (net)
-                 66.26   15.35  140.27 ^ u2/B (AND2x2_ASAP7_75t_R)
-     1   14.02   56.47   45.68  185.95 ^ u2/Y (AND2x2_ASAP7_75t_R)
+                 66.26   15.35  139.52 ^ u2/B (AND2x2_ASAP7_75t_R)
+     1   14.02   56.47   45.68  185.19 ^ u2/Y (AND2x2_ASAP7_75t_R)
                                          u2z (net)
-                 73.39   15.77  201.72 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-                                201.72   data arrival time
+                 73.39   15.77  200.96 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+                                200.96   data arrival time
 
                   0.00  500.00  500.00   clock clk (rise edge)
-                         11.92  511.92   clock network delay (propagated)
-                          0.00  511.92   clock reconvergence pessimism
-                                511.92 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-                         -8.46  503.46   library setup time
-                                503.46   data required time
+                         12.30  512.30   clock network delay (propagated)
+                          0.00  512.30   clock reconvergence pessimism
+                                512.30 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+                         -8.66  503.64   library setup time
+                                503.64   data required time
 -----------------------------------------------------------------------------
-                                503.46   data required time
-                               -201.72   data arrival time
+                                503.64   data required time
+                               -200.96   data arrival time
 -----------------------------------------------------------------------------
-                                301.74   slack (MET)
+                                302.68   slack (MET)
 
 
 Startpoint: r2 (rising edge-triggered flip-flop clocked by clk)
@@ -403,25 +403,25 @@ Path Type: max
    0.00    0.00   clock clk (rise edge)
    0.00    0.00   clock source latency
    0.00    0.00 ^ clk2 (in)
-  12.11   12.11 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-  63.51   75.62 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
-  49.30  124.92 ^ u1/Y (BUFx2_ASAP7_75t_R)
-  61.03  185.95 ^ u2/Y (AND2x2_ASAP7_75t_R)
-  15.77  201.72 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-         201.72   data arrival time
+  12.48   12.48 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
+  62.38   74.86 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+  49.30  124.17 ^ u1/Y (BUFx2_ASAP7_75t_R)
+  61.03  185.19 ^ u2/Y (AND2x2_ASAP7_75t_R)
+  15.77  200.96 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+         200.96   data arrival time
 
  500.00  500.00   clock clk (rise edge)
    0.00  500.00   clock source latency
    0.00  500.00 ^ clk3 (in)
-  11.92  511.92 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-   0.00  511.92   clock reconvergence pessimism
-  -8.46  503.46   library setup time
-         503.46   data required time
+  12.30  512.30 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+   0.00  512.30   clock reconvergence pessimism
+  -8.66  503.64   library setup time
+         503.64   data required time
 ---------------------------------------------------------
-         503.46   data required time
-        -201.72   data arrival time
+         503.64   data required time
+        -200.96   data arrival time
 ---------------------------------------------------------
-         301.74   slack (MET)
+         302.68   slack (MET)
 
 
 --- Test 6: delay calculation ---
@@ -603,22 +603,22 @@ Arc type: Reg Clk to Q
 CLK ^ -> Q ^
 Pi model C2=6.70 Rpi=2.42 C1=7.22, Ceff=9.22
 P = 1.00 V = 0.77 T = 0.00
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 9.22
 |        5.76     11.52
 v      --------------------
+20.00 | 55.96     60.13
 40.00 | 59.92     64.09
-80.00 | 65.10     69.26
-Table value = 63.51
+Table value = 62.38
 PVT scale factor = 1.00
-Delay = 63.51
+Delay = 62.38
 
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 9.22
 |        5.76     11.52
 v      --------------------
+20.00 | 13.01     21.04
 40.00 | 13.01     21.04
-80.00 | 13.01     21.05
 Table value = 17.83
 PVT scale factor = 1.00
 Slew = 17.83
@@ -629,22 +629,22 @@ Driver waveform slew = 22.83
 CLK ^ -> Q v
 Pi model C2=6.70 Rpi=2.42 C1=7.21, Ceff=8.89
 P = 1.00 V = 0.77 T = 0.00
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 8.89
 |        5.76     11.52
 v      --------------------
+20.00 | 54.03     57.87
 40.00 | 57.80     61.63
-80.00 | 62.64     66.47
-Table value = 60.90
+Table value = 59.84
 PVT scale factor = 1.00
-Delay = 60.90
+Delay = 59.84
 
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 8.89
 |        5.76     11.52
 v      --------------------
+20.00 | 11.30     17.98
 40.00 | 11.30     17.99
-80.00 | 11.31     17.98
 Table value = 14.94
 PVT scale factor = 1.00
 Slew = 14.94
@@ -660,25 +660,25 @@ Arc type: Reg Clk to Q
 CLK ^ -> Q ^
 Pi model C2=6.70 Rpi=2.42 C1=7.28, Ceff=9.22
 P = 1.00 V = 0.77 T = 0.00
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 9.22
 |        5.76     11.52
 v      --------------------
+20.00 | 55.96     60.13
 40.00 | 59.92     64.09
-80.00 | 65.10     69.26
-Table value = 63.51
+Table value = 62.38
 PVT scale factor = 1.00
-Delay = 63.51
+Delay = 62.38
 
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 9.22
 |        5.76     11.52
 v      --------------------
+20.00 | 13.01     21.04
 40.00 | 13.01     21.04
-80.00 | 13.01     21.05
-Table value = 17.84
+Table value = 17.83
 PVT scale factor = 1.00
-Slew = 17.84
+Slew = 17.83
 Driver waveform slew = 22.89
 
 .............................................
@@ -686,22 +686,22 @@ Driver waveform slew = 22.89
 CLK ^ -> Q v
 Pi model C2=6.70 Rpi=2.42 C1=7.28, Ceff=8.90
 P = 1.00 V = 0.77 T = 0.00
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 8.90
 |        5.76     11.52
 v      --------------------
+20.00 | 54.03     57.87
 40.00 | 57.80     61.63
-80.00 | 62.64     66.47
-Table value = 60.90
+Table value = 59.85
 PVT scale factor = 1.00
-Delay = 60.90
+Delay = 59.85
 
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 8.90
 |        5.76     11.52
 v      --------------------
+20.00 | 11.30     17.98
 40.00 | 11.30     17.99
-80.00 | 11.31     17.98
 Table value = 14.94
 PVT scale factor = 1.00
 Slew = 14.94
@@ -717,22 +717,22 @@ Arc type: Reg Clk to Q
 CLK ^ -> Q ^
 Pi model C2=6.70 Rpi=2.42 C1=6.70, Ceff=9.16
 P = 1.00 V = 0.77 T = 0.00
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 9.16
 |        5.76     11.52
 v      --------------------
+20.00 | 55.96     60.13
 40.00 | 59.92     64.09
-80.00 | 65.10     69.26
-Table value = 63.46
+Table value = 62.34
 PVT scale factor = 1.00
-Delay = 63.46
+Delay = 62.34
 
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 9.16
 |        5.76     11.52
 v      --------------------
+20.00 | 13.01     21.04
 40.00 | 13.01     21.04
-80.00 | 13.01     21.05
 Table value = 17.74
 PVT scale factor = 1.00
 Slew = 17.74
@@ -743,22 +743,22 @@ Driver waveform slew = 22.31
 CLK ^ -> Q v
 Pi model C2=6.70 Rpi=2.42 C1=6.70, Ceff=8.85
 P = 1.00 V = 0.77 T = 0.00
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 8.85
 |        5.76     11.52
 v      --------------------
+20.00 | 54.03     57.87
 40.00 | 57.80     61.63
-80.00 | 62.64     66.47
-Table value = 60.87
+Table value = 59.81
 PVT scale factor = 1.00
-Delay = 60.87
+Delay = 59.81
 
-------- input_net_transition = 48.38
+------- input_net_transition = 39.79
 |       total_output_net_capacitance = 8.85
 |        5.76     11.52
 v      --------------------
+20.00 | 11.30     17.98
 40.00 | 11.30     17.99
-80.00 | 11.31     17.98
 Table value = 14.89
 PVT scale factor = 1.00
 Slew = 14.89
@@ -833,25 +833,25 @@ Path Type: max
   Delay    Time   Description
 ---------------------------------------------------------
    0.00    0.00   clock clk (rise edge)
-  12.11   12.11   clock network delay (propagated)
-   0.00   12.11 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-  63.51   75.62 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
-  49.30  124.92 ^ u1/Y (BUFx2_ASAP7_75t_R)
-  61.03  185.95 ^ u2/Y (AND2x2_ASAP7_75t_R)
-  15.77  201.72 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-         201.72   data arrival time
+  12.48   12.48   clock network delay (propagated)
+   0.00   12.48 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
+  62.38   74.86 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+  49.30  124.17 ^ u1/Y (BUFx2_ASAP7_75t_R)
+  61.03  185.19 ^ u2/Y (AND2x2_ASAP7_75t_R)
+  15.77  200.96 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+         200.96   data arrival time
 
  500.00  500.00   clock clk (rise edge)
-  11.92  511.92   clock network delay (propagated)
-   0.00  511.92   clock reconvergence pessimism
-         511.92 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-  -8.46  503.46   library setup time
-         503.46   data required time
+  12.30  512.30   clock network delay (propagated)
+   0.00  512.30   clock reconvergence pessimism
+         512.30 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+  -8.66  503.64   library setup time
+         503.64   data required time
 ---------------------------------------------------------
-         503.46   data required time
-        -201.72   data arrival time
+         503.64   data required time
+        -200.96   data arrival time
 ---------------------------------------------------------
-         301.74   slack (MET)
+         302.68   slack (MET)
 
 
 Startpoint: r3 (rising edge-triggered flip-flop clocked by clk)
@@ -862,11 +862,11 @@ Path Type: max
   Delay    Time   Description
 ---------------------------------------------------------
    0.00    0.00   clock clk (rise edge)
-  12.11   12.11   clock network delay (propagated)
-   0.00   12.11 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-  63.46   75.57 ^ r3/Q (DFFHQx4_ASAP7_75t_R)
-  13.15   88.72 ^ out (out)
-          88.72   data arrival time
+  12.48   12.48   clock network delay (propagated)
+   0.00   12.48 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+  62.34   74.82 ^ r3/Q (DFFHQx4_ASAP7_75t_R)
+  13.15   87.97 ^ out (out)
+          87.97   data arrival time
 
  500.00  500.00   clock clk (rise edge)
    0.00  500.00   clock network delay (ideal)
@@ -875,9 +875,9 @@ Path Type: max
          499.00   data required time
 ---------------------------------------------------------
          499.00   data required time
-         -88.72   data arrival time
+         -87.97   data arrival time
 ---------------------------------------------------------
-         410.28   slack (MET)
+         411.03   slack (MET)
 
 
 Startpoint: in1 (input port clocked by clk)
@@ -891,20 +891,20 @@ Path Type: max
    0.00    0.00   clock network delay (ideal)
    1.00    1.00 ^ input external delay
    0.00    1.00 ^ in1 (in)
-  12.28   13.28 ^ r1/D (DFFHQx4_ASAP7_75t_R)
-          13.28   data arrival time
+  12.65   13.65 ^ r1/D (DFFHQx4_ASAP7_75t_R)
+          13.65   data arrival time
 
  500.00  500.00   clock clk (rise edge)
-  11.92  511.92   clock network delay (propagated)
-   0.00  511.92   clock reconvergence pessimism
-         511.92 ^ r1/CLK (DFFHQx4_ASAP7_75t_R)
-  -6.94  504.98   library setup time
-         504.98   data required time
+  12.30  512.30   clock network delay (propagated)
+   0.00  512.30   clock reconvergence pessimism
+         512.30 ^ r1/CLK (DFFHQx4_ASAP7_75t_R)
+  -6.74  505.55   library setup time
+         505.55   data required time
 ---------------------------------------------------------
-         504.98   data required time
-         -13.28   data arrival time
+         505.55   data required time
+         -13.65   data arrival time
 ---------------------------------------------------------
-         491.70   slack (MET)
+         491.91   slack (MET)
 
 
 Startpoint: in2 (input port clocked by clk)
@@ -918,20 +918,20 @@ Path Type: max
    0.00    0.00   clock network delay (ideal)
    1.00    1.00 ^ input external delay
    0.00    1.00 ^ in2 (in)
-  12.28   13.28 ^ r2/D (DFFHQx4_ASAP7_75t_R)
-          13.28   data arrival time
+  12.65   13.65 ^ r2/D (DFFHQx4_ASAP7_75t_R)
+          13.65   data arrival time
 
  500.00  500.00   clock clk (rise edge)
-  11.92  511.92   clock network delay (propagated)
-   0.00  511.92   clock reconvergence pessimism
-         511.92 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-  -6.94  504.98   library setup time
-         504.98   data required time
+  12.30  512.30   clock network delay (propagated)
+   0.00  512.30   clock reconvergence pessimism
+         512.30 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
+  -6.74  505.55   library setup time
+         505.55   data required time
 ---------------------------------------------------------
-         504.98   data required time
-         -13.28   data arrival time
+         505.55   data required time
+         -13.65   data arrival time
 ---------------------------------------------------------
-         491.70   slack (MET)
+         491.91   slack (MET)
 
 
 Startpoint: r2 (rising edge-triggered flip-flop clocked by clk)
@@ -942,24 +942,24 @@ Path Type: max
   Delay    Time   Description
 ---------------------------------------------------------
    0.00    0.00   clock clk (rise edge)
-  12.11   12.11   clock network delay (propagated)
-   0.00   12.11 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-  63.51   75.62 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
-  49.30  124.92 ^ u1/Y (BUFx2_ASAP7_75t_R)
-  61.03  185.95 ^ u2/Y (AND2x2_ASAP7_75t_R)
-  15.77  201.72 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-         201.72   data arrival time
+  12.48   12.48   clock network delay (propagated)
+   0.00   12.48 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
+  62.38   74.86 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+  49.30  124.17 ^ u1/Y (BUFx2_ASAP7_75t_R)
+  61.03  185.19 ^ u2/Y (AND2x2_ASAP7_75t_R)
+  15.77  200.96 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+         200.96   data arrival time
 
  500.00  500.00   clock clk (rise edge)
-  11.92  511.92   clock network delay (propagated)
-   0.00  511.92   clock reconvergence pessimism
-         511.92 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-  -8.46  503.46   library setup time
-         503.46   data required time
+  12.30  512.30   clock network delay (propagated)
+   0.00  512.30   clock reconvergence pessimism
+         512.30 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+  -8.66  503.64   library setup time
+         503.64   data required time
 ---------------------------------------------------------
-         503.46   data required time
-        -201.72   data arrival time
+         503.64   data required time
+        -200.96   data arrival time
 ---------------------------------------------------------
-         301.74   slack (MET)
+         302.68   slack (MET)
 
 
