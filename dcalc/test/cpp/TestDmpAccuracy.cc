@@ -2493,5 +2493,69 @@ TEST_F(DmpAccuracyTest,
   EXPECT_NE(solve(30.0e-12, c1 + c2 + 1.0e-15), nullptr);
 }
 
+template <typename Base>
+struct ProbeVl0 : Base
+{
+  using Base::Base;
+  using Base::p3_;
+  using Base::Vl0;
+};
+
+// The load response divides by the difference between each driver pole and
+// the load pole p3 = 1 / elmore. The response itself is smooth through equal
+// poles, where the pair of exponentials becomes t * exp(-p * t).
+TEST_F(DmpAccuracyTest,
+       LoadResponseContinuousAtCoincidentPoles)
+{
+  LibertyLibrary *lib = readLibertyText(
+      makeCausalOnePoleLibText("vl0_lib", "BUF", 500.0, 10e-12, 30e-12, 0.5, 0.2, 0.8,
+                               4.0, {1.0, 20.0, 50.0, 100.0, 150.0}));
+  ASSERT_NE(lib, nullptr);
+  const double rd = 500.0;
+  const double rpi = 2000.0;
+  const double c2 = 10.0e-15;
+  const double c1 = 90.0e-15;
+
+  auto check_pole = [](auto &probe, const char *label, double pole) {
+    for (double pt : {0.2, 1.0, 3.0}) {
+      SCOPED_TRACE(std::string(label) + ", pole * t = " + std::to_string(pt));
+      const double t = pt / pole;
+      auto vl0 = [&](double p3) {
+        probe.p3_ = p3;
+        return probe.Vl0(t);
+      };
+      // The response is analytic in p3, so the mean of the values either side
+      // of the pole matches the value at the pole to second order.
+      const double delta = 1.0e-4;
+      const auto [vl_lo, dvl_lo] = vl0(pole * (1.0 - delta));
+      const auto [vl_hi, dvl_hi] = vl0(pole * (1.0 + delta));
+      // exp(x) is evaluated as (1 + x / 4096)^4096, whose derivative is low by
+      // a relative x / 4096, while the equal pole form uses t * exp(-p * t).
+      // The terms being summed are of order t (value) and 1 (derivative).
+      const double approx_tol = 1.5 * pt / 4096.0;
+      // Exactly equal, and closer than can be divided by accurately.
+      for (double p3 : {pole, pole * (1.0 + 1.0e-9)}) {
+        const auto [vl, dvl] = vl0(p3);
+        EXPECT_NEAR(vl, 0.5 * (vl_lo + vl_hi), approx_tol * t);
+        EXPECT_NEAR(dvl, 0.5 * (dvl_lo + dvl_hi), approx_tol);
+      }
+    }
+  };
+
+  // DmpPi has two driver poles, computed here as DmpPi::init() does.
+  const double a = rpi * rd * c1 * c2;
+  const double b = rd * (c1 + c2) + rpi * c1;
+  const double disc = std::sqrt(b * b - 4.0 * a);
+  ProbeVl0<DmpPi> pi(sta_);
+  initDmpAlg(pi, lib, sta_, rd, c2, rpi, c1);
+  check_pole(pi, "DmpPi p1", (b + disc) / (2.0 * a));
+  check_pole(pi, "DmpPi p2", (b - disc) / (2.0 * a));
+
+  // DmpZeroC2 has one.
+  ProbeVl0<DmpZeroC2> zc2(sta_);
+  initDmpAlg(zc2, lib, sta_, rd, 0.0, rpi, c1);
+  check_pole(zc2, "DmpZeroC2 p1", 1.0 / (c1 * (rd + rpi)));
+}
+
 }  // namespace
 }  // namespace sta

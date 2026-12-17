@@ -69,6 +69,26 @@ static const char *dmp_func_index_strings[] = {"y20", "y50", "Ipi"};
 static double
 expApprox(double x);
 
+// Part of the unit ramp load response due to a driver pole p seen through
+// the load pole p3, and its time derivative:
+//   scale * (exp(-p * t) - exp(-p3 * t)) / (p - p3)
+// As p approaches p3 this tends to -scale * t * exp(-p3 * t), which is used
+// when the poles are too close to divide by their difference.
+static std::pair<double, double>
+polePairResponse(double scale,
+                 double p,
+                 double exp_p,
+                 double p3,
+                 double exp_p3,
+                 double t)
+{
+  double p_diff = p - p3;
+  if (std::abs(p_diff) <= 1e-6 * std::max(std::abs(p), std::abs(p3)))
+    return {-scale * t * exp_p3, -scale * (1.0 - p3 * t) * exp_p3};
+  return {scale * (exp_p - exp_p3) / p_diff,
+          scale * (p3 * exp_p3 - p * exp_p) / p_diff};
+}
+
 static double
 gateModelRd(const LibertyCell *cell,
             const GateTableModel *gate_model,
@@ -756,15 +776,13 @@ std::pair<double, double>
 DmpPi::Vl0(double t)
 {
   double D1 = k0_ * (k1_ - k2_ / p3_);
-  double D3 = -p3_ * k0_ * k3_ / (p1_ - p3_);
-  double D4 = -p3_ * k0_ * k4_ / (p2_ - p3_);
-  double D5 =
-      k0_ * (k2_ / p3_ - k1_ + p3_ * k3_ / (p1_ - p3_) + p3_ * k4_ / (p2_ - p3_));
   double exp_p1 = expApprox(-p1_ * t);
   double exp_p2 = expApprox(-p2_ * t);
   double exp_p3 = expApprox(-p3_ * t);
-  double vl = D1 + t + D3 * exp_p1 + D4 * exp_p2 + D5 * exp_p3;
-  double dvl_dt = 1.0 - D3 * p1_ * exp_p1 - D4 * p2_ * exp_p2 - D5 * p3_ * exp_p3;
+  auto [r1, dr1_dt] = polePairResponse(-p3_ * k0_ * k3_, p1_, exp_p1, p3_, exp_p3, t);
+  auto [r2, dr2_dt] = polePairResponse(-p3_ * k0_ * k4_, p2_, exp_p2, p3_, exp_p3, t);
+  double vl = D1 * (1.0 - exp_p3) + t + r1 + r2;
+  double dvl_dt = 1.0 + D1 * p3_ * exp_p3 + dr1_dt + dr2_dt;
   return {vl, dvl_dt};
 }
 
@@ -896,12 +914,11 @@ std::pair<double, double>
 DmpZeroC2::Vl0(double t)
 {
   double D1 = k0_ * (k1_ - k2_ / p3_);
-  double D3 = -p3_ * k0_ * k3_ / (p1_ - p3_);
-  double D5 = k0_ * (k2_ / p3_ - k1_ + p3_ * k3_ / (p1_ - p3_));
   double exp_p1 = expApprox(-p1_ * t);
   double exp_p3 = expApprox(-p3_ * t);
-  double vl = D1 + t + D3 * exp_p1 + D5 * exp_p3;
-  double dvl_dt = 1.0 - D3 * p1_ * exp_p1 - D5 * p3_ * exp_p3;
+  auto [r1, dr1_dt] = polePairResponse(-p3_ * k0_ * k3_, p1_, exp_p1, p3_, exp_p3, t);
+  double vl = D1 * (1.0 - exp_p3) + t + r1;
+  double dvl_dt = 1.0 + D1 * p3_ * exp_p3 + dr1_dt;
   return {vl, dvl_dt};
 }
 
